@@ -30,4 +30,4 @@ jobs:
       - name: Unleash the gremlins
         env:
           MUTATE_PATH: ${{ inputs.path }}
-        run: gremlins unleash $MUTATE_PATH
+        run: gremlins unleash "$MUTATE_PATH"
