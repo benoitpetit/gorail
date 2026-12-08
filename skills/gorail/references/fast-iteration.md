@@ -51,6 +51,22 @@ gotestsum --junitfile report.xml -- -count=1 -race ./...
 Plain `go test` is enough locally; use `gotestsum` in CI when you need a JUnit
 report.
 
+## Mutation testing
+
+Coverage says a line ran; mutation testing says a test would notice if it were
+wrong. `gremlins` flips operators and conditions, reruns the suite for each
+mutant and reports the ones that survived: a surviving mutant is an assertion
+hole.
+
+```bash
+just mutate ./internal/parse        # or: gremlins unleash ./internal/parse
+gremlins unleash --dry-run ./...    # list mutants without running tests
+```
+
+It is slow because the suite runs once per covered mutant. Run it on one
+package at a time, on demand, never in the inner loop. Use
+`--threshold-efficacy` to turn the score into a gate.
+
 ## Debugging a build
 
 Optimizations hide the code you are stepping through. Turn them off only for the

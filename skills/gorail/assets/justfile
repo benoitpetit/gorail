@@ -41,5 +41,9 @@ build:
 verify:
   go mod verify
 
+# Mutation testing: slow, run on demand. One package: just mutate ./internal/out
+mutate path="./...":
+  gremlins unleash {{path}}
+
 # Everything CI runs, in order. Read-only: nothing is rewritten here.
 gate: fmt-check vet lint test vuln tidy-check build verify
