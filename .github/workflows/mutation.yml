@@ -1,0 +1,33 @@
+name: mutation
+
+# On-demand mutation testing: it runs the test suite once per mutant, so it is
+# far too slow for every push. Start it from the Actions tab.
+on:
+  workflow_dispatch:
+    inputs:
+      path:
+        description: Package pattern to mutate
+        required: false
+        default: ./...
+
+permissions:
+  contents: read
+
+jobs:
+  gremlins:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: false
+      - name: Install gremlins
+        run: |
+          go install github.com/go-gremlins/gremlins/cmd/gremlins@latest
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Unleash the gremlins
+        env:
+          MUTATE_PATH: ${{ inputs.path }}
+        run: gremlins unleash $MUTATE_PATH
