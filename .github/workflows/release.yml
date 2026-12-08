@@ -9,14 +9,58 @@ permissions:
   contents: write
 
 jobs:
+  binaries:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+          - goos: linux
+            goarch: arm64
+          - goos: darwin
+            goarch: amd64
+          - goos: darwin
+            goarch: arm64
+          - goos: windows
+            goarch: amd64
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          name="gorail-${GOOS}-${GOARCH}"
+          if [ "$GOOS" = windows ]; then name="${name}.exe"; fi
+          CGO_ENABLED=0 go build -trimpath -o "$name" ./cmd/gorail
+      - uses: actions/upload-artifact@v6
+        with:
+          name: gorail-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: gorail-*
+
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    needs: binaries
     steps:
       - uses: actions/checkout@v7
       # The composite action runs the full gate before anything is published.
       - uses: ./
+      - name: Download binaries
+        uses: actions/download-artifact@v7
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum gorail-* > checksums.txt
       - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --title "$GITHUB_REF_NAME"
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes --title "$GITHUB_REF_NAME"
