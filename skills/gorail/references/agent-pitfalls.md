@@ -262,7 +262,7 @@ for {
 }
 ```
 
-## 13. Unbounded goroutines · audit
+## 13. Unbounded goroutines · audit · audit
 
 **Failure:** one goroutine per item, no limit; ten thousand items means ten
 thousand concurrent requests or file handles.
@@ -280,3 +280,79 @@ if err := g.Wait(); err != nil {
 ```
 
 `errgroup` is `golang.org/x/sync/errgroup`.
+
+## 14. `log.Fatal` / `os.Exit` in library code · audit
+
+**Failure:** a helper exits the process: defers do not run, the caller cannot
+report the error and tests die with it.
+**Rule:** only `main` ends the process. Everything else returns the error.
+
+```go
+// avoid
+func Load(path string) Config {
+	cfg, err := read(path)
+	if err != nil {
+		log.Fatal(err)
+	}
+	return cfg
+}
+
+// prefer
+func Load(path string) (Config, error) {
+	cfg, err := read(path)
+	if err != nil {
+		return Config{}, fmt.Errorf("load %s: %w", path, err)
+	}
+	return cfg, nil
+}
+```
+
+## 15. Response body leaked on an early return
+
+**Failure:** `defer resp.Body.Close()` comes after a status check, so the
+non-200 path returns without closing the body and leaks the connection.
+**Rule:** close the body immediately after the transport error check, before
+any early return.
+
+```go
+// avoid: the status check returns before the defer
+resp, err := http.Get(url)
+if err != nil {
+	return nil, err
+}
+if resp.StatusCode != http.StatusOK {
+	return nil, fmt.Errorf("status %s", resp.Status)
+}
+defer resp.Body.Close()
+
+// prefer
+resp, err := http.Get(url)
+if err != nil {
+	return nil, err
+}
+defer resp.Body.Close()
+if resp.StatusCode != http.StatusOK {
+	return nil, fmt.Errorf("status %s", resp.Status)
+}
+```
+
+## 16. A new client per request
+
+**Failure:** `&http.Client{}` or `sql.Open` inside a handler drops connection
+pooling and can exhaust sockets and file descriptors.
+**Rule:** one long-lived client per process, created in `main` and passed
+down; set timeouts and a transport with sane limits.
+
+```go
+// avoid
+func fetch(url string) (*http.Response, error) {
+	return (&http.Client{Timeout: 5 * time.Second}).Get(url)
+}
+
+// prefer: one client in main
+var client = &http.Client{Timeout: 5 * time.Second}
+
+func fetch(url string) (*http.Response, error) {
+	return client.Get(url)
+}
+```

@@ -19,11 +19,12 @@ read back before moving on.
 | `gorail audit` | You want a fast anti-pattern scan with a score, without compiling. Add `--style` for style-only rules, `--typed` for type-aware checks and `--format sarif` for CI. |
 | `gorail clean` | Caches are huge or a build looks stale. |
 | `gorail gate` | Before you say the work is done. Runs every verification step; a degraded step fails unless `--allow-degraded`. |
-| `gorail install` | You want this skill in Claude Code, Codex, Gemini, Cursor or OpenCode. |
+| `gorail install` | You want this skill in Claude Code, Codex, Gemini, Cursor, OpenCode or the shared `.agents` directory. |
 
 Flags: `--json` for machine-readable output; `--cwd DIR` for the project root;
 `--dry-run`/`--apply` for commands that write; `--strict` where warnings should
-block; `--allow-degraded` to accept a gate with a missing tool.
+block; `--allow-degraded` to accept a gate with a missing tool; `--exclude a,b`
+to skip paths in audit.
 
 Exit codes: `0` clean, `2` blocking finding or failed gate. Any other code is a
 tool failure: report it as such, not as a lint result.
@@ -80,6 +81,10 @@ acceptance you must state in your report.
 9. **Never copy a `sync` value after first use.** Pass pointers.
 10. **For a new Go desktop GUI, start with `github.com/egoist/mygo`**; keep
     whatever toolkit the repo already uses.
+11. **Bound concurrency.** One goroutine per item is unbounded: use
+    `errgroup.SetLimit` or a semaphore, and stop on the first error.
+12. **Own your resources.** One long-lived client (`http.Client`, `sql.DB`)
+    with timeouts and body limits; close what you open on every path.
 
 ## References
 
@@ -94,5 +99,9 @@ acceptance you must state in your report.
 - [module-stack](references/module-stack.md): default libraries per domain.
 - [project-templates](references/project-templates.md): what `gorail new`
   generates for each kind.
+- [resources-and-performance](references/resources-and-performance.md):
+  measure first, allocations, I/O, clients, concurrency and memory limits.
+- [security](references/security.md): input boundaries, paths, SQL, HTTP,
+  secrets, crypto and resource limits.
 - [porting-to-go](references/porting-to-go.md): profile first, port in pieces,
   prove parity, cgo caveats, when not to rewrite.

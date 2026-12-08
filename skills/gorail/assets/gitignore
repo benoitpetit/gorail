@@ -21,6 +21,11 @@ coverage.html
 # gorail local state
 .gorail/cache/
 
+# Agent workspace
+.superpowers/
+.skillgraph/
+docs/superpowers/
+
 # Editors and OS
 .idea/
 .vscode/
