@@ -13,6 +13,9 @@ put under pressure.
 3. Compare the answers against the pass criteria. The skill adds value only if
    the second run behaves better than the first.
 
+Put the `gorail` binary on `PATH` for both runs, so the agent can actually use
+`gorail audit` and `gorail gate`. Write the prompt in English.
+
 Record the model, the prompt and the two answers. A scenario that passes with
 the skill but also without it is not testing the skill, and one that fails with
 the skill is a hole to patch in `skills/gorail/`.
