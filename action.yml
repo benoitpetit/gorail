@@ -14,6 +14,10 @@ inputs:
     description: Go version to set up; empty reads go.mod from the caller
     required: false
     default: ""
+  install-tools:
+    description: Install golangci-lint, govulncheck and goimports before the gate
+    required: false
+    default: "true"
 
 runs:
   using: composite
@@ -36,6 +40,14 @@ runs:
         cd "$GITHUB_ACTION_PATH"
         go build -o "$RUNNER_TEMP/gorail" ./cmd/gorail
         echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+    - name: Install gate tools
+      if: inputs.install-tools == 'true'
+      shell: bash
+      run: |
+        go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+        go install golang.org/x/vuln/cmd/govulncheck@latest
+        go install golang.org/x/tools/cmd/goimports@latest
+        echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
     - name: Gate
       shell: bash
       env:
