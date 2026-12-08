@@ -47,7 +47,7 @@ var toolList = []Tool{
 	{Name: "govulncheck", Purpose: "vulnerability gate", InstallHint: "go install golang.org/x/vuln/cmd/govulncheck@latest"},
 	{Name: "goimports", Purpose: "import grouping", InstallHint: "go install golang.org/x/tools/cmd/goimports@latest"},
 	{Name: "gotestsum", Purpose: "readable test output", InstallHint: "go install gotest.tools/gotestsum@latest"},
-	{Name: "air", Purpose: "hot reload for services", InstallHint: "https://github.com/air-verse/air#installation (Go install requires Go 1.25+)"},
+	{Name: "air", Purpose: "hot reload for services", InstallHint: "go install github.com/air-verse/air@latest (requires Go 1.25+)"},
 	{Name: "gow", Purpose: "watch and re-run go commands", InstallHint: "go install github.com/mitranim/gow@latest"},
 	{Name: "gremlins", Purpose: "mutation testing", InstallHint: "https://github.com/go-gremlins/gremlins#installation"},
 	{Name: "staticcheck", Purpose: "extra static analysis", InstallHint: "go install honnef.co/go/tools/cmd/staticcheck@latest"},

@@ -22,6 +22,19 @@ func TestDoctorToolInstallHints(t *testing.T) {
 	}
 }
 
+func TestDoctorAirInstallCommand(t *testing.T) {
+	for _, tool := range toolList {
+		if tool.Name != "air" {
+			continue
+		}
+		if !strings.HasPrefix(tool.InstallHint, "go install github.com/air-verse/air@") {
+			t.Fatalf("air hint should be a go install command, got %q", tool.InstallHint)
+		}
+		return
+	}
+	t.Fatal("air is not listed")
+}
+
 func TestDoctorInstallHintJSON(t *testing.T) {
 	withHint, err := json.Marshal(Tool{Name: "gotestsum", InstallHint: "go install gotest.tools/gotestsum@latest"})
 	if err != nil {
