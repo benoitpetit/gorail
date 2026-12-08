@@ -108,10 +108,11 @@ func typedFindings(root string) ([]Finding, error) {
 				}
 			}
 			rel = filepath.ToSlash(rel)
+			comments := commentLines(fset, file)
 			ast.Inspect(file, func(n ast.Node) bool {
 				switch x := n.(type) {
 				case *ast.AssignStmt:
-					out = append(out, typedAssign(info, fset, x, rel)...)
+					out = append(out, typedAssign(info, fset, x, rel, comments)...)
 				case *ast.FuncType:
 					out = append(out, typedFields(info, fset, x.Params, rel, "parameter")...)
 					out = append(out, typedFields(info, fset, x.Results, rel, "result")...)
@@ -126,7 +127,7 @@ func typedFindings(root string) ([]Finding, error) {
 }
 
 // typedAssign flags a discarded result whose static type is error.
-func typedAssign(info *types.Info, fset *token.FileSet, a *ast.AssignStmt, rel string) []Finding {
+func typedAssign(info *types.Info, fset *token.FileSet, a *ast.AssignStmt, rel string, comments map[int]string) []Finding {
 	if len(a.Rhs) != 1 || len(a.Lhs) == 0 {
 		return nil
 	}
@@ -151,9 +152,13 @@ func typedAssign(info *types.Info, fset *token.FileSet, a *ast.AssignStmt, rel s
 	if !isErrorType(t) {
 		return nil
 	}
+	line := fset.Position(a.Pos()).Line
+	if documentedDiscard(comments[line]) || documentedDiscard(comments[line-1]) {
+		return nil // documented discard
+	}
 	return []Finding{{
 		Rule: "BLANK_ERROR_DROP", Severity: SevError, File: rel,
-		Line:    fset.Position(a.Pos()).Line,
+		Line:    line,
 		Message: "error returned by " + types.ExprString(call.Fun) + " is discarded; handle or document it",
 	}}
 }

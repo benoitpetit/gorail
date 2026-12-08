@@ -49,6 +49,25 @@ func G(m sync.Mutex) {
 	}
 }
 
+func TestTypedModeHonorsDocumentedDiscard(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "go.mod", "module x\n\ngo 1.24\n")
+	write(t, dir, "lib.go", `package lib
+
+import "fmt"
+
+func F() {
+	_, _ = fmt.Fprintf(nil, "x") //nolint:errcheck // CLI output write
+
+	_, _ = fmt.Fprintf(nil, "y")
+}
+`)
+	typed := rules(mustRun(t, Options{CWD: dir, Typed: true}))
+	if typed["BLANK_ERROR_DROP"] != 1 {
+		t.Fatalf("want only the undocumented discard, got %v", typed)
+	}
+}
+
 func TestTypedModeReportsLoadErrors(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "go.mod", "module x\n\ngo 1.24\n")
