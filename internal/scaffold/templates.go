@@ -72,6 +72,7 @@ package app
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"io"
 )
@@ -81,7 +82,13 @@ func Run(ctx context.Context, args []string, w io.Writer) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("run: %w", err)
 	}
-	if _, err := fmt.Fprintf(w, "{{NAME}}: %d args\n", len(args)); err != nil {
+	fs := flag.NewFlagSet("{{NAME}}", flag.ContinueOnError)
+	fs.SetOutput(w)
+	name := fs.String("name", "world", "who to greet")
+	if err := fs.Parse(args); err != nil {
+		return fmt.Errorf("parse flags: %w", err)
+	}
+	if _, err := fmt.Fprintf(w, "hello, %s\n", *name); err != nil {
 		return fmt.Errorf("write output: %w", err)
 	}
 	return nil
@@ -98,11 +105,18 @@ import (
 
 func TestRun(t *testing.T) {
 	var buf bytes.Buffer
-	if err := Run(context.Background(), []string{"a"}, &buf); err != nil {
+	if err := Run(context.Background(), []string{"--name", "go"}, &buf); err != nil {
 		t.Fatal(err)
 	}
-	if buf.String() != "{{NAME}}: 1 args\n" {
+	if buf.String() != "hello, go\n" {
 		t.Fatalf("got %q", buf.String())
+	}
+}
+
+func TestRunBadFlag(t *testing.T) {
+	var buf bytes.Buffer
+	if err := Run(context.Background(), []string{"--nope"}, &buf); err == nil {
+		t.Fatal("want an error for an unknown flag")
 	}
 }
 `
@@ -114,6 +128,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -138,6 +153,9 @@ func run() int {
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    1 << 20,
+		// Requests inherit main's values but not its cancellation: Shutdown
+		// drains in-flight requests, so SIGTERM must not abort them mid-flight.
+		BaseContext: func(net.Listener) context.Context { return context.WithoutCancel(ctx) },
 	}
 	go func() {
 		<-ctx.Done()

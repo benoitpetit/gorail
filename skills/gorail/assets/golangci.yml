@@ -138,9 +138,8 @@ formatters:
   enable:
     - gofmt
     - goimports        # groups stdlib / third-party / local imports
-  # Set goimports local-prefixes to the module path (e.g. github.com/<owner>/gorail)
-  # so project-internal imports sort into their own group.
-  # settings:
-  #   goimports:
-  #     local-prefixes:
-  #       - github.com/<owner>/gorail
+  settings:
+    goimports:
+      # Project imports sort into their own group.
+      local-prefixes:
+        - {{MODULE}}

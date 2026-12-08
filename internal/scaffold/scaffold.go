@@ -88,7 +88,7 @@ func Run(o Options) (*Report, error) {
 		if err != nil {
 			return nil, fmt.Errorf("embedded asset %s: %w", a.src, err)
 		}
-		if err := initcmd.WriteFile(filepath.Join(dir, a.dst), data); err != nil {
+		if err := initcmd.WriteFile(filepath.Join(dir, a.dst), []byte(v.Replace(string(data)))); err != nil {
 			return nil, err
 		}
 		rep.Files = append(rep.Files, a.dst)

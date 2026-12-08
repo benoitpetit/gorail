@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/benoitpetit/gorail/skills"
 )
@@ -59,11 +60,13 @@ func Run(opts Options) (*Report, error) {
 	}
 
 	rep := &Report{CWD: cwd, Applied: opts.Apply, Actions: []Action{}}
+	mod := modulePath(cwd)
 	for _, t := range targets {
 		data, readErr := fs.ReadFile(skills.FS, skills.Root+"/"+t.src)
 		if readErr != nil {
 			return nil, fmt.Errorf("embedded asset %s: %w", t.src, readErr)
 		}
+		data = []byte(strings.ReplaceAll(string(data), "{{MODULE}}", mod))
 		a := plan(cwd, t.dst, opts.Force)
 		rep.Actions = append(rep.Actions, a)
 		if opts.Apply && a.Op != "skip-exists" {
@@ -80,6 +83,20 @@ func Run(opts Options) (*Report, error) {
 		}
 	}
 	return rep, nil
+}
+
+// modulePath returns the module directive of cwd/go.mod. A malformed go.mod
+// falls back to the directory name so the generated config stays valid.
+func modulePath(cwd string) string {
+	data, err := os.ReadFile(filepath.Join(cwd, "go.mod"))
+	if err == nil {
+		for _, line := range strings.Split(string(data), "\n") {
+			if f := strings.Fields(line); len(f) == 2 && f[0] == "module" {
+				return f[1]
+			}
+		}
+	}
+	return filepath.Base(cwd)
 }
 
 func plan(cwd, rel string, force bool) Action {

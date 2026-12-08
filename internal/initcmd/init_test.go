@@ -3,6 +3,7 @@ package initcmd
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -29,6 +30,13 @@ func TestInitDryRunThenApply(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
 			t.Errorf("missing %s", f)
 		}
+	}
+	cfg, readErr := os.ReadFile(filepath.Join(dir, ".golangci.yml"))
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if !strings.Contains(string(cfg), "local-prefixes") || !strings.Contains(string(cfg), "- x") {
+		t.Errorf("goimports local-prefixes must be the module path, got:\n%s", cfg)
 	}
 	rep, _ = Run(Options{CWD: dir})
 	for _, a := range rep.Actions {

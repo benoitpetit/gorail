@@ -88,6 +88,7 @@ func TestServiceTemplateHardening(t *testing.T) {
 		{"cmd/demo/main.go", "IdleTimeout"},
 		{"cmd/demo/main.go", "MaxHeaderBytes"},
 		{"cmd/demo/main.go", "SIGTERM"},
+		{"cmd/demo/main.go", "BaseContext"},
 		{"internal/server/server.go", "/readyz"},
 		{"internal/server/server.go", "MaxBytesReader"},
 		{"internal/server/server.go", "recover()"},
@@ -99,5 +100,27 @@ func TestServiceTemplateHardening(t *testing.T) {
 		if !strings.Contains(string(b), want.needle) {
 			t.Errorf("%s must contain %q", want.file, want.needle)
 		}
+	}
+}
+
+func TestTemplateModuleAwareness(t *testing.T) {
+	dir := t.TempDir()
+	rep, err := Run(Options{Kind: "cli", Name: "demo", Parent: dir, Module: "github.com/benoitpetit/demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := os.ReadFile(filepath.Join(rep.Dir, ".golangci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(cfg), "github.com/benoitpetit/demo") {
+		t.Errorf("goimports local-prefixes must be the module path, got:\n%s", cfg)
+	}
+	app, err := os.ReadFile(filepath.Join(rep.Dir, "internal", "app", "app.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(app), "flag.NewFlagSet") {
+		t.Errorf("the CLI template must show flag parsing, got:\n%s", app)
 	}
 }
