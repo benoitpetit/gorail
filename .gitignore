@@ -12,6 +12,8 @@ cover.out
 
 # Agent workspace
 .superpowers/
+.skillgraph/
+docs/superpowers/
 
 # Environment
 .env
