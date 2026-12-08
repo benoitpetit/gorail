@@ -7,10 +7,14 @@ import (
 
 // checkGo inspects goroutine literals for loop-variable capture and missing exits.
 func (v *visitor) checkGo(g *ast.GoStmt) {
+	if v.inLoop() {
+		v.add("GO_IN_LOOP", SevWarn, v.line(g), "go statement inside a loop; bound it (errgroup.SetLimit, semaphore) or make the count fixed")
+	}
 	lit, ok := g.Call.Fun.(*ast.FuncLit)
 	if !ok {
 		return
 	}
+	v.checkWaitGroupAdd(lit)
 	if v.goMinor < 22 {
 		if names := v.enclosingLoopVars(); len(names) > 0 && usesAny(lit.Body, names) && !paramsShadow(lit, names) {
 			v.add("LOOPVAR_CAPTURE", SevWarn, v.line(g), "goroutine captures loop variable with go < 1.22; pass it as an argument")

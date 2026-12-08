@@ -101,6 +101,79 @@ func init() { db = connect() }
 	}
 }
 
+func TestGoStatementInLoop(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "go.mod", "module x\n\ngo 1.22\n")
+	write(t, dir, "lib.go", `package lib
+
+func F(xs []int) {
+	for _, x := range xs {
+		go func() { _ = x }()
+	}
+}
+`)
+	if got := rules(mustRun(t, Options{CWD: dir})); got["GO_IN_LOOP"] != 1 {
+		t.Fatalf("want GO_IN_LOOP for a goroutine per item, got %v", got)
+	}
+}
+
+func TestGoStatementLoopExemptions(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "go.mod", "module x\n\ngo 1.22\n")
+	write(t, dir, "lib.go", `package lib
+
+func F() {
+	go func() {
+		for {
+			return
+		}
+	}()
+}
+`)
+	got := rules(mustRun(t, Options{CWD: dir}))
+	if got["GO_IN_LOOP"] != 0 || got["GOROUTINE_NO_STOP"] != 0 {
+		t.Fatalf("a loop inside the goroutine is not a spawn loop, got %v", got)
+	}
+}
+
+func TestExitInLibrary(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "lib.go", `package lib
+
+import (
+	"log"
+	"os"
+)
+
+func F() {
+	log.Fatal("boom")
+	os.Exit(1)
+}
+`)
+	if got := rules(mustRun(t, Options{CWD: dir})); got["EXIT_IN_LIB"] != 2 {
+		t.Fatalf("want EXIT_IN_LIB for log.Fatal and os.Exit, got %v", got)
+	}
+}
+
+func TestExitInMainAllowed(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "main.go", `package main
+
+import (
+	"log"
+	"os"
+)
+
+func main() {
+	log.Fatal("boom")
+	os.Exit(1)
+}
+`)
+	if got := rules(mustRun(t, Options{CWD: dir})); got["EXIT_IN_LIB"] != 0 {
+		t.Fatalf("main may end the process, got %v", got)
+	}
+}
+
 func TestGoroutineSelectWithoutDone(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "lib.go", `package lib
@@ -251,5 +324,224 @@ func F() { panic("x") }
 	}
 	if first["ruleId"] != "PROD_PANIC" || first["level"] != "error" {
 		t.Fatalf("unexpected first result: %v", first)
+	}
+}
+
+func TestDeferCloseAfterWrite(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "lib.go", `package lib
+
+import "os"
+
+func F() error {
+	f, err := os.Create("x")
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	_, err = f.Write([]byte("x"))
+	return err
+}
+`)
+	if got := rules(mustRun(t, Options{CWD: dir})); got["DEFER_CLOSE_UNCHECKED"] != 1 {
+		t.Fatalf("want DEFER_CLOSE_UNCHECKED after a write, got %v", got)
+	}
+}
+
+func TestDeferCloseReadOnlyExempt(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "lib.go", `package lib
+
+import "os"
+
+func F() error {
+	f, err := os.Open("x")
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	_, err = f.Read(make([]byte, 1))
+	return err
+}
+`)
+	if got := rules(mustRun(t, Options{CWD: dir})); got["DEFER_CLOSE_UNCHECKED"] != 0 {
+		t.Fatalf("a read-only close is exempt, got %v", got)
+	}
+}
+
+func TestScannerErrUnchecked(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "lib.go", `package lib
+
+import "bufio"
+
+func F(sc *bufio.Scanner) {
+	for sc.Scan() {
+		_ = sc.Text()
+	}
+}
+`)
+	if got := rules(mustRun(t, Options{CWD: dir})); got["SCANNER_ERR_UNCHECKED"] != 1 {
+		t.Fatalf("want SCANNER_ERR_UNCHECKED, got %v", got)
+	}
+}
+
+func TestScannerErrChecked(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "lib.go", `package lib
+
+import "bufio"
+
+func F(sc *bufio.Scanner) error {
+	for sc.Scan() {
+		_ = sc.Text()
+	}
+	return sc.Err()
+}
+`)
+	if got := rules(mustRun(t, Options{CWD: dir})); got["SCANNER_ERR_UNCHECKED"] != 0 {
+		t.Fatalf("Err() is checked, got %v", got)
+	}
+}
+
+func TestTimeTickOutsideLoop(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "lib.go", `package lib
+
+import "time"
+
+func F() <-chan time.Time { return time.Tick(time.Second) }
+`)
+	if got := rules(mustRun(t, Options{CWD: dir})); got["TIME_TICK"] != 1 {
+		t.Fatalf("want TIME_TICK, got %v", got)
+	}
+}
+
+func TestHTTPGetWithoutTimeout(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "lib.go", `package lib
+
+import "net/http"
+
+func F(url string) (*http.Response, error) { return http.Get(url) }
+`)
+	if got := rules(mustRun(t, Options{CWD: dir})); got["HTTP_NO_TIMEOUT"] != 1 {
+		t.Fatalf("want HTTP_NO_TIMEOUT, got %v", got)
+	}
+}
+
+func TestErrorsNewSprintf(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "lib.go", `package lib
+
+import (
+	"errors"
+	"fmt"
+)
+
+func F(n int) error { return errors.New(fmt.Sprintf("bad %d", n)) }
+`)
+	if got := rules(mustRun(t, Options{CWD: dir})); got["ERROR_NEW_SPRINTF"] != 1 {
+		t.Fatalf("want ERROR_NEW_SPRINTF, got %v", got)
+	}
+}
+
+func TestWaitGroupAddInGoroutine(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "lib.go", `package lib
+
+import "sync"
+
+func F(xs []int) {
+	var wg sync.WaitGroup
+	for range xs {
+		go func() {
+			wg.Add(1)
+			defer wg.Done()
+		}()
+	}
+	wg.Wait()
+}
+`)
+	if got := rules(mustRun(t, Options{CWD: dir})); got["WG_ADD_IN_GOROUTINE"] != 1 {
+		t.Fatalf("want WG_ADD_IN_GOROUTINE, got %v", got)
+	}
+}
+
+func TestWaitGroupAddOutsideExempt(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "lib.go", `package lib
+
+import "sync"
+
+func F() {
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+	}()
+	wg.Wait()
+}
+`)
+	if got := rules(mustRun(t, Options{CWD: dir})); got["WG_ADD_IN_GOROUTINE"] != 0 {
+		t.Fatalf("Add before the goroutine is the correct pattern, got %v", got)
+	}
+}
+
+func TestTLSInsecureSkipVerify(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "lib.go", `package lib
+
+import "crypto/tls"
+
+func F() *tls.Config { return &tls.Config{InsecureSkipVerify: true} }
+`)
+	if got := rules(mustRun(t, Options{CWD: dir})); got["TLS_INSECURE"] != 1 {
+		t.Fatalf("want TLS_INSECURE, got %v", got)
+	}
+}
+
+func TestTLSVerifiedExempt(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "lib.go", `package lib
+
+import "crypto/tls"
+
+func F() *tls.Config { return &tls.Config{MinVersion: tls.VersionTLS12} }
+`)
+	if got := rules(mustRun(t, Options{CWD: dir})); got["TLS_INSECURE"] != 0 {
+		t.Fatalf("a verified config is fine, got %v", got)
+	}
+}
+
+func TestReadAllBody(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "lib.go", `package lib
+
+import (
+	"io"
+	"net/http"
+)
+
+func F(r *http.Request) ([]byte, error) { return io.ReadAll(r.Body) }
+`)
+	if got := rules(mustRun(t, Options{CWD: dir})); got["READALL_BODY"] != 1 {
+		t.Fatalf("want READALL_BODY, got %v", got)
+	}
+}
+
+func TestReadAllFileExempt(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "lib.go", `package lib
+
+import (
+	"io"
+	"os"
+)
+
+func F(f *os.File) ([]byte, error) { return io.ReadAll(f) }
+`)
+	if got := rules(mustRun(t, Options{CWD: dir})); got["READALL_BODY"] != 0 {
+		t.Fatalf("a file read is not a body, got %v", got)
 	}
 }

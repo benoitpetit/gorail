@@ -33,6 +33,26 @@ func (v *visitor) checkResults(ft *ast.FuncType) {
 	}
 }
 
+// checkCompositeLit flags a tls.Config that turns certificate verification off.
+func (v *visitor) checkCompositeLit(lit *ast.CompositeLit) {
+	if !isSelector(lit.Type, "tls", "Config") {
+		return
+	}
+	for _, elt := range lit.Elts {
+		kv, ok := elt.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+		key, ok := kv.Key.(*ast.Ident)
+		if !ok || key.Name != "InsecureSkipVerify" {
+			continue
+		}
+		if id, ok := kv.Value.(*ast.Ident); ok && id.Name == "true" {
+			v.add("TLS_INSECURE", SevError, v.fset.Position(kv.Pos()).Line, "InsecureSkipVerify disables certificate checks; trust a CA or use the system roots")
+		}
+	}
+}
+
 // initHasSideEffect reports a call (or goroutine) in init that is not a
 // registration. Registration is how init stays predictable.
 func initHasSideEffect(body *ast.BlockStmt) bool {

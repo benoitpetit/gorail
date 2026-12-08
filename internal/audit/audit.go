@@ -88,6 +88,16 @@ var Rules = []RuleDoc{
 	{"ANY_DENSITY", SevWarn, "file with many interface{}/any types"},
 	{"TIME_AFTER_IN_LOOP", SevWarn, "time.After in a loop allocates a timer per iteration"},
 	{"GOROUTINE_NO_STOP", SevError, "go func with an infinite for loop and no ctx/done/return exit"},
+	{"GO_IN_LOOP", SevWarn, "go statement inside a loop: one goroutine per item is unbounded"},
+	{"EXIT_IN_LIB", SevError, "log.Fatal* or os.Exit outside main (skips defers, kills the process)"},
+	{"DEFER_CLOSE_UNCHECKED", SevWarn, "defer Close() discards the error after a write"},
+	{"SCANNER_ERR_UNCHECKED", SevWarn, "for scanner.Scan() without scanner.Err()"},
+	{"TIME_TICK", SevWarn, "time.Tick cannot be stopped (use NewTicker + Stop)"},
+	{"HTTP_NO_TIMEOUT", SevWarn, "http.Get/Post/Head uses the default client with no timeout"},
+	{"ERROR_NEW_SPRINTF", SevWarn, "errors.New(fmt.Sprintf(...)) loses %w (use fmt.Errorf)"},
+	{"WG_ADD_IN_GOROUTINE", SevError, "WaitGroup.Add inside the goroutine races with Wait"},
+	{"TLS_INSECURE", SevError, "tls.Config with InsecureSkipVerify enabled"},
+	{"READALL_BODY", SevWarn, "io.ReadAll on an HTTP body without a size limit"},
 	{"PRINT_IN_LIB", SevWarn, "fmt.Print* in a library package (use log/slog or return values)"},
 	{"NOLINT_NO_REASON", SevWarn, "//nolint without an explanation"},
 	{"LOOPVAR_CAPTURE", SevWarn, "closure captures loop variable and go.mod go < 1.22"},
@@ -425,9 +435,16 @@ func (v *visitor) visit(n ast.Node) bool {
 		v.checkAssign(node)
 	case *ast.GoStmt:
 		v.checkGo(node)
+	case *ast.ForStmt:
+		v.checkScannerLoop(node)
+	case *ast.CompositeLit:
+		v.checkCompositeLit(node)
 	case *ast.DeferStmt:
 		if v.inLoop() {
 			v.add("DEFER_IN_LOOP", SevError, v.line(node), "defer inside a loop runs at function exit; wrap the body in a func or close explicitly")
+		}
+		if id, ok := closeReceiver(node.Call); ok && (hasMethodCall(v.enclosingFunc(), id, "Write") || hasMethodCall(v.enclosingFunc(), id, "Sync")) {
+			v.add("DEFER_CLOSE_UNCHECKED", SevWarn, v.line(node), "defer "+id+".Close() discards the error; check it when writes can be lost")
 		}
 	case *ast.InterfaceType:
 		if node.Methods == nil || len(node.Methods.List) == 0 {
@@ -457,11 +474,28 @@ func (v *visitor) checkCall(c *ast.CallExpr) {
 	case pkg == "time" && (name == "After" || name == "Tick"):
 		if v.inLoop() {
 			v.add("TIME_AFTER_IN_LOOP", SevWarn, v.line(c), "time."+name+" in a loop; reuse a time.Timer or use context deadlines")
+		} else if name == "Tick" {
+			v.add("TIME_TICK", SevWarn, v.line(c), "time.Tick cannot be stopped; use time.NewTicker and Stop it")
+		}
+	case pkg == "http" && (name == "Get" || name == "Post" || name == "Head" || name == "PostForm"):
+		v.add("HTTP_NO_TIMEOUT", SevWarn, v.line(c), "http."+name+" uses the default client with no timeout; use an http.Client with a Timeout")
+	case pkg == "errors" && name == "New" && len(c.Args) == 1:
+		if inner, ok := c.Args[0].(*ast.CallExpr); ok {
+			if ipkg, iname := callName(inner); ipkg == "fmt" && iname == "Sprintf" {
+				v.add("ERROR_NEW_SPRINTF", SevWarn, v.line(c), "errors.New(fmt.Sprintf(...)) loses %w; use fmt.Errorf")
+			}
+		}
+	case pkg == "io" && name == "ReadAll" && len(c.Args) == 1:
+		if sel, ok := c.Args[0].(*ast.SelectorExpr); ok && sel.Sel.Name == "Body" {
+			v.add("READALL_BODY", SevWarn, v.line(c), "reading a body unbounded; cap it with http.MaxBytesReader or io.LimitReader")
 		}
 	case pkg == "fmt" && strings.HasPrefix(name, "Print"):
 		if !v.isMain {
 			v.add("PRINT_IN_LIB", SevWarn, v.line(c), "fmt."+name+" in library code; use log/slog or return the data")
 		}
+	case !v.isMain && pkg == "log" && strings.HasPrefix(name, "Fatal"),
+		!v.isMain && pkg == "os" && name == "Exit":
+		v.add("EXIT_IN_LIB", SevError, v.line(c), pkg+"."+name+" outside main ends the process and skips defers; return an error instead")
 	}
 }
 
