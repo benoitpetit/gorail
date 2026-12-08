@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/benoitpetit/gorail/skills"
 )
@@ -27,15 +28,41 @@ func agents() []agent {
 		{"gemini", ".gemini", ".gemini/skills"},
 		{"cursor", ".cursor", ".cursor/skills"},
 		{"opencode", ".config/opencode", ".config/opencode/skills"},
+		{"hermes", ".hermes", ".hermes/skills"},
 		{"agents", ".agents", ".agents/skills"},
 	}
 }
 
+// Agent is one install target.
+type Agent struct {
+	Name     string `json:"name"`
+	Path     string `json:"path"`
+	Detected bool   `json:"detected"`
+}
+
 // Options select where to install.
 type Options struct {
-	Target  string // single agent name
-	All     bool   // every agent dir, even undetected
-	Project string // install into <project>/.agents/skills/gorail
+	Targets []string // agent names; empty means every detected agent
+	All     bool     // every agent dir, even undetected
+	Project string   // install into <project>/.agents/skills/gorail
+}
+
+// Agents lists every target with its destination and whether it is detected.
+func Agents() ([]Agent, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, fmt.Errorf("home dir: %w", err)
+	}
+	var out []Agent
+	for _, a := range agents() {
+		_, statErr := os.Stat(filepath.Join(home, filepath.FromSlash(a.detectDir)))
+		out = append(out, Agent{
+			Name:     a.name,
+			Path:     filepath.Join(home, filepath.FromSlash(a.skillsDir), skills.Root),
+			Detected: statErr == nil,
+		})
+	}
+	return out, nil
 }
 
 // Run installs the skill and returns one Result per destination.
@@ -48,21 +75,46 @@ func Run(opts Options) ([]Result, error) {
 	if err != nil {
 		return nil, fmt.Errorf("home dir: %w", err)
 	}
+	wanted, err := targetSet(opts.Targets)
+	if err != nil {
+		return nil, err
+	}
 	var res []Result
 	for _, a := range agents() {
-		if opts.Target != "" && opts.Target != a.name {
+		if len(wanted) > 0 && !wanted[a.name] {
 			continue
 		}
 		_, statErr := os.Stat(filepath.Join(home, filepath.FromSlash(a.detectDir)))
-		if !opts.All && opts.Target == "" && statErr != nil {
+		if !opts.All && len(wanted) == 0 && statErr != nil {
 			continue
 		}
 		res = append(res, copyTo(a.name, filepath.Join(home, filepath.FromSlash(a.skillsDir), skills.Root)))
 	}
 	if len(res) == 0 {
-		return nil, fmt.Errorf("no matching agent found; use --all, --target NAME or --project DIR")
+		return nil, fmt.Errorf("no matching agent found; use --target NAME, --all or --project DIR")
 	}
 	return res, nil
+}
+
+// targetSet validates requested agent names and returns them as a set.
+func targetSet(names []string) (map[string]bool, error) {
+	if len(names) == 0 {
+		return map[string]bool{}, nil
+	}
+	known := map[string]bool{}
+	var all []string
+	for _, a := range agents() {
+		known[a.name] = true
+		all = append(all, a.name)
+	}
+	set := map[string]bool{}
+	for _, n := range names {
+		if !known[n] {
+			return nil, fmt.Errorf("unknown agent %q (choose from %s)", n, strings.Join(all, ", "))
+		}
+		set[n] = true
+	}
+	return set, nil
 }
 
 func copyTo(name, dst string) Result {

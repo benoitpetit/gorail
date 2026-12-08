@@ -34,8 +34,8 @@ Commands:
   init                add project config (--apply); optionally CI (--ci github)
   audit               zero-compile AST scan, score 0-100
   clean               measure caches; compact GOCACHE (--apply), GOMODCACHE (--modcache)
-  gate                fmt, vet, lint, test, vuln, tidy
-  install             install the agent skill into Claude, Codex, Gemini, Cursor, ...
+  gate                fmt, imports, vet, lint, test, vuln, tidy
+  install             install the agent skill (--target NAME, --list, --all, --project DIR)
 
 Common flags: --json  --cwd DIR.  Exit codes: 0 clean, 2 blocking issue.
 `
@@ -134,13 +134,19 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		code, err = cmdNew(stdout, scaffold.Options{Kind: pos[0], Name: pos[1], Module: *module, Parent: *cwd}, *asJSON)
 	case "install":
-		target := fs.String("target", "", "claude|codex|gemini|cursor|opencode|agents")
+		targets := &targetList{}
+		fs.Var(targets, "target", "agent to install into (repeatable, comma-separated)")
 		all := fs.Bool("all", false, "install to every agent directory")
 		project := fs.String("project", "", "install into DIR/.agents/skills/gorail")
+		list := fs.Bool("list", false, "list install targets and whether they are detected")
 		if err = fs.Parse(rest); err != nil {
 			return flagExit(err)
 		}
-		code, err = cmdInstall(stdout, install.Options{Target: *target, All: *all, Project: *project}, *asJSON)
+		if *list {
+			code, err = cmdInstallList(stdout, *asJSON)
+		} else {
+			code, err = cmdInstall(stdout, install.Options{Targets: *targets, All: *all, Project: *project}, *asJSON)
+		}
 	default:
 		pf(stderr, "unknown command %q\n\n%s", cmd, usage)
 		return 2
@@ -233,7 +239,11 @@ func writeDoctorText(w io.Writer, rep *doctor.Report) {
 		if !t.Found {
 			mark = "missing"
 		}
-		pf(w, "%s %-14s %s %s\n", mark, t.Name, t.Purpose, t.Version)
+		pf(w, "%s %-14s %s", mark, t.Name, t.Purpose)
+		if t.Version != "" {
+			pf(w, " %s", t.Version)
+		}
+		pl(w, "")
 		if !t.Found && t.InstallHint != "" {
 			pf(w, "        install: %s\n", t.InstallHint)
 		}
@@ -300,6 +310,38 @@ func cmdNew(w io.Writer, o scaffold.Options, asJSON bool) (int, error) {
 		return 0, out.JSON(w, rep)
 	}
 	pf(w, "created %s %q in %s (%d files)\nnext: cd %s && gorail gate\n", rep.Kind, rep.Name, rep.Dir, len(rep.Files), rep.Dir)
+	return 0, nil
+}
+
+// targetList collects repeatable, comma-separated --target values.
+type targetList []string
+
+func (t *targetList) String() string { return strings.Join(*t, ",") }
+
+func (t *targetList) Set(v string) error {
+	for _, p := range strings.Split(v, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			*t = append(*t, p)
+		}
+	}
+	return nil
+}
+
+func cmdInstallList(w io.Writer, asJSON bool) (int, error) {
+	ags, err := install.Agents()
+	if err != nil {
+		return 2, err
+	}
+	if asJSON {
+		return 0, out.JSON(w, ags)
+	}
+	for _, a := range ags {
+		mark := "-"
+		if a.Detected {
+			mark = "detected"
+		}
+		pf(w, "%-9s %-8s %s\n", a.Name, mark, a.Path)
+	}
 	return 0, nil
 }
 

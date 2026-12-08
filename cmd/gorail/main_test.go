@@ -224,8 +224,49 @@ func TestInstallText(t *testing.T) {
 	if code := run([]string{"install", "--all"}, &out, &errb); code != 0 {
 		t.Fatalf("code %d: %s", code, errb.String())
 	}
-	if !strings.Contains(out.String(), "installed claude") || !strings.Contains(out.String(), "installed opencode") {
-		t.Fatalf("unexpected output: %s", out.String())
+	for _, agent := range []string{"claude", "opencode", "hermes"} {
+		if !strings.Contains(out.String(), "installed "+agent) {
+			t.Fatalf("missing %s in output: %s", agent, out.String())
+		}
+	}
+}
+
+func TestInstallTargets(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	var out, errb bytes.Buffer
+	if code := run([]string{"install", "--target", "codex,hermes"}, &out, &errb); code != 0 {
+		t.Fatalf("code %d: %s", code, errb.String())
+	}
+	s := out.String()
+	if !strings.Contains(s, "installed codex") || !strings.Contains(s, "installed hermes") {
+		t.Fatalf("want codex and hermes: %s", s)
+	}
+	if strings.Contains(s, "installed claude") {
+		t.Fatalf("claude was not requested: %s", s)
+	}
+}
+
+func TestInstallList(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	var out, errb bytes.Buffer
+	if code := run([]string{"install", "--list"}, &out, &errb); code != 0 {
+		t.Fatalf("code %d: %s", code, errb.String())
+	}
+	for _, agent := range []string{"claude", "opencode", "hermes", "agents"} {
+		if !strings.Contains(out.String(), agent) {
+			t.Fatalf("target %s is not listed: %s", agent, out.String())
+		}
+	}
+}
+
+func TestInstallUnknownTarget(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	var out, errb bytes.Buffer
+	if code := run([]string{"install", "--target", "nope"}, &out, &errb); code != 2 {
+		t.Fatalf("an unknown target must exit 2, got %d", code)
+	}
+	if !strings.Contains(errb.String(), "unknown agent") {
+		t.Fatalf("want an unknown-agent error: %s", errb.String())
 	}
 }
 
