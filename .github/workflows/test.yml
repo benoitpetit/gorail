@@ -39,3 +39,12 @@ jobs:
           go install golang.org/x/vuln/cmd/govulncheck@latest
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - run: go run ./cmd/gorail gate --cwd .
+
+  # Example: consume the composite action the way a downstream repo would.
+  action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./
+        with:
+          args: --cwd .

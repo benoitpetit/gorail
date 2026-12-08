@@ -32,8 +32,32 @@ gorail install
 ```
 
 `gorail install` copies the embedded skill into the agent directories it finds:
-Claude Code, Codex CLI, Gemini/Antigravity, Cursor, OpenCode and the shared
-`.agents` directory. Use `--target NAME`, `--all` or `--project DIR` to choose.
+Claude Code, Codex CLI, Gemini/Antigravity, Cursor, OpenCode, Hermes and the
+shared `.agents` directory. Use `--target NAME` (repeatable or comma-separated),
+`--all`, `--project DIR`, or `--list` to choose.
+
+An agent can set everything up itself: give it the prompt
+`set up https://github.com/benoitpetit/gorail/setup.md`.
+
+## CI
+
+Use the composite action from a GitHub workflow:
+
+```yaml
+jobs:
+  gorail:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: benoitpetit/gorail@main
+        with:
+          args: --cwd .
+```
+
+Pin `@main` to a tag or a commit for reproducible CI. Without the action, run
+`go run github.com/benoitpetit/gorail/cmd/gorail@latest gate`.
 
 ## Commands
 
@@ -44,7 +68,7 @@ Claude Code, Codex CLI, Gemini/Antigravity, Cursor, OpenCode and the shared
 | `gorail init` | Add lint config, `justfile` and project memory to an existing module; add GitHub CI with `--ci github`. Dry run by default. |
 | `gorail audit` | Parse every Go file with `go/ast` and report anti-patterns with a 0-100 score. No compile needed. `--format text\|json\|sarif`, `--style` for style-only rules, `--typed` for type-aware checks. |
 | `gorail clean` | Measure `GOCACHE`/`GOMODCACHE`; compact the build cache with `--apply`, and also clear the module cache with `--modcache`. |
-| `gorail gate` | Run audit, `gofmt`, `go vet`, lint, tests with the race detector, `govulncheck` and `go mod tidy -diff`. A degraded step fails the gate unless `--allow-degraded`. |
+| `gorail gate` | Run audit, `gofmt`, `goimports`, `go vet`, lint, tests with the race detector, `govulncheck` and `go mod tidy -diff`. A degraded step fails the gate unless `--allow-degraded`. |
 | `gorail install` | Copy the embedded skill into agent skill directories. |
 
 Every command accepts `--json` and `--cwd DIR`. Exit codes: `0` clean, `2`
@@ -67,11 +91,13 @@ Executables installed with `go install` must be available on `PATH` (usually
 
 ## Audit rules
 
-Fifteen rules, grouped by what they protect:
+Twenty-five rules, grouped by what they protect:
 
-- **Correctness:** `PROD_PANIC`, `MUTEX_COPY`, `DEFER_IN_LOOP`
-- **Errors:** `BLANK_ERROR_DROP`, `ERRORF_NO_WRAP`
-- **Concurrency and lifecycle:** `GOROUTINE_NO_STOP`, `TIME_AFTER_IN_LOOP`, `LOOPVAR_CAPTURE`
+- **Correctness:** `PROD_PANIC`, `MUTEX_COPY`, `DEFER_IN_LOOP`, `EXIT_IN_LIB`
+- **Security:** `TLS_INSECURE`
+- **Errors:** `BLANK_ERROR_DROP`, `ERRORF_NO_WRAP`, `ERROR_NEW_SPRINTF`
+- **Concurrency and lifecycle:** `GOROUTINE_NO_STOP`, `GO_IN_LOOP`, `WG_ADD_IN_GOROUTINE`, `LOOPVAR_CAPTURE`
+- **Resources and I/O:** `DEFER_CLOSE_UNCHECKED`, `SCANNER_ERR_UNCHECKED`, `READALL_BODY`, `HTTP_NO_TIMEOUT`, `TIME_AFTER_IN_LOOP`, `TIME_TICK`
 - **Context:** `CTX_BACKGROUND`, `CTX_NOT_FIRST`
 - **Hygiene:** `INIT_SIDE_EFFECT`, `PRINT_IN_LIB`, `ANY_DENSITY`, `NOLINT_NO_REASON`, `REPLACE_DIRECTIVE`
 
