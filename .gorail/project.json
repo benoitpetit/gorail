@@ -1,4 +1,6 @@
 {
   "version": 1,
-  "waivers": []
+  "waivers": [
+    { "rule": "ANY_DENSITY", "path": "internal/audit/sarif.go", "reason": "SARIF is untyped JSON output" }
+  ]
 }

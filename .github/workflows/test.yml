@@ -33,12 +33,25 @@ jobs:
         with:
           go-version: stable
           cache: false
-      - name: Install gate tools
+      - name: Install tools
         run: |
           go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
           go install golang.org/x/vuln/cmd/govulncheck@latest
           go install golang.org/x/tools/cmd/goimports@latest
+          go install gotest.tools/gotestsum@latest
+          go install github.com/air-verse/air@latest
+          go install github.com/mitranim/gow@latest
+          go install github.com/go-gremlins/gremlins/cmd/gremlins@latest
+          go install honnef.co/go/tools/cmd/staticcheck@latest
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Install just
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://just.systems/install.sh | bash -s -- --to "$HOME/.local/bin"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Doctor
+        run: go run ./cmd/gorail doctor --cwd .
+      - name: Audit (typed + style)
+        run: go run ./cmd/gorail audit --typed --style --strict --cwd .
       - run: go run ./cmd/gorail gate --cwd .
 
   # Example: consume the composite action the way a downstream repo would.
