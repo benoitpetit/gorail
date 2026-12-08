@@ -9,9 +9,9 @@ default:
 fmt:
   golangci-lint fmt ./...
 
-# Read-only format check; used by gate and CI.
+# Read-only format check (gofmt + goimports); used by gate and CI.
 fmt-check:
-  @test -z "$(gofmt -l .)" || { echo "gofmt needed for:"; gofmt -l .; exit 1; }
+  golangci-lint fmt --diff
 
 vet:
   go vet ./...
@@ -37,5 +37,9 @@ cover:
 build:
   go build -trimpath -o dist/gorail ./cmd/gorail
 
+# Fails when a downloaded module's content does not match go.sum.
+verify:
+  go mod verify
+
 # Everything CI runs, in order. Read-only: nothing is rewritten here.
-gate: fmt-check vet lint test vuln tidy-check build
+gate: fmt-check vet lint test vuln tidy-check build verify

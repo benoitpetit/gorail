@@ -36,6 +36,7 @@ if [ "$1" = env ]; then echo 1; exit 0; fi
 exit 0
 `,
 		"gofmt":         "#!/bin/sh\nexit 0\n",
+		"goimports":     "#!/bin/sh\nexit 0\n",
 		"golangci-lint": "#!/bin/sh\nexit 0\n",
 		"govulncheck":   "#!/bin/sh\nexit 0\n",
 	})
@@ -99,6 +100,50 @@ exit 0
 		}
 	}
 	t.Fatal("no test step")
+}
+
+func TestGateImportsUnformatted(t *testing.T) {
+	stubPATH(t, map[string]string{
+		"go": `#!/bin/sh
+if [ "$1" = env ]; then echo 1; exit 0; fi
+exit 0
+`,
+		"gofmt":     "#!/bin/sh\nexit 0\n",
+		"goimports": "#!/bin/sh\necho main.go\n",
+	})
+	rep := Run(Options{CWD: project(t)})
+	if rep.Status != Fail || rep.ExitCode != 2 {
+		t.Fatalf("want fail/2 for unformatted imports, got %s/%d", rep.Status, rep.ExitCode)
+	}
+	for _, s := range rep.Steps {
+		if s.Name == "imports" && (s.Status != Fail || !strings.Contains(s.Output, "main.go")) {
+			t.Fatalf("want the imports step to fail with the file list, got %+v", s)
+		}
+	}
+}
+
+func TestGateBuildsAndVerifiesModules(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "cmds")
+	t.Setenv("CMDS", log)
+	stubPATH(t, map[string]string{
+		"go": `#!/bin/sh
+if [ "$1" = env ]; then echo 1; exit 0; fi
+echo "$@" >> "$CMDS"
+exit 0
+`,
+		"gofmt":     "#!/bin/sh\nexit 0\n",
+		"goimports": "#!/bin/sh\nexit 0\n",
+	})
+	Run(Options{CWD: project(t)})
+	data, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"build ./...", "mod verify"} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("gate must run `go %s`, got:\n%s", want, data)
+		}
+	}
 }
 
 func TestGateTimeout(t *testing.T) {

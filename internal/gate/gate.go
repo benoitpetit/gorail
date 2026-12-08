@@ -70,11 +70,14 @@ func Run(opts Options) *Report {
 	rep.Steps = append(rep.Steps,
 		auditStep(cwd, opts.Strict),
 		fmtStep(cwd, timeout),
+		importsStep(cwd, timeout),
 		cmdStep("vet", cwd, timeout, "go", "vet", "./..."),
+		cmdStep("build", cwd, timeout, "go", "build", "./..."),
 		optionalStep("lint", "golangci-lint", cwd, timeout, "run", "./..."),
 		testStep(cwd, timeout),
 		optionalStep("vuln", "govulncheck", cwd, timeout, "./..."),
 		tidyStep(cwd, timeout),
+		cmdStep("verify", cwd, timeout, "go", "mod", "verify"),
 	)
 
 	rep.Status = Pass
@@ -118,7 +121,17 @@ func auditStep(cwd string, strict bool) Step {
 }
 
 func fmtStep(cwd string, timeout time.Duration) Step {
-	s := cmdStep("fmt", cwd, timeout, "gofmt", "-l", ".")
+	return listStep(cmdStep("fmt", cwd, timeout, "gofmt", "-l", "."))
+}
+
+// importsStep checks import grouping; goimports is optional, so its absence
+// degrades the gate like every other missing tool.
+func importsStep(cwd string, timeout time.Duration) Step {
+	return listStep(optionalStep("imports", "goimports", cwd, timeout, "-l", "."))
+}
+
+// listStep fails a passing step that printed unformatted files.
+func listStep(s Step) Step {
 	if s.Status == Pass && strings.TrimSpace(s.Output) != "" {
 		s.Status = Fail
 		s.Output = "unformatted files:\n" + s.Output
