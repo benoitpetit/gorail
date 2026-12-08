@@ -43,6 +43,9 @@ runs:
     - name: Install gate tools
       if: inputs.install-tools == 'true'
       shell: bash
+      # The tools can require a newer Go than the caller's go.mod: let Go fetch it.
+      env:
+        GOTOOLCHAIN: auto
       run: |
         go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
         go install golang.org/x/vuln/cmd/govulncheck@latest
