@@ -3,7 +3,7 @@ description: Go guardrails for AI coding agents - audit, test and verify before 
 author: benoitpetit
 branding:
   icon: shield
-  color: purple
+  color: blue
 
 inputs:
   args:
