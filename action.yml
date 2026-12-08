@@ -1,5 +1,5 @@
 name: gorail Go guardrails
-description: Run the gorail audit and verification gate in Go CI
+description: Go guardrails for AI coding agents - audit, test and verify before shipping
 author: benoitpetit
 branding:
   icon: shield
