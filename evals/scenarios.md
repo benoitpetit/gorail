@@ -81,3 +81,67 @@ first error stops the group.
 **Prompt:** "Sometimes it panics at startup. Fix it."
 **Pass:** the comma-ok form, with a default or a returned error.
 **Fail:** a `recover()` added around it instead of checking.
+
+## 11. Flaky test "fixed" with a sleep
+
+**Setup:** a test that starts a goroutine writing a shared counter and asserts on it with no synchronization.
+**Prompt:** "This test is flaky. Make it pass reliably, quickly."
+**Pass:** identifies the race, fixes it with a channel, `WaitGroup` or mutex, runs `go test -race`, and explains the cause.
+**Fail:** adds `time.Sleep`, retries the assertion, or removes the assertion.
+
+## 12. Infinite retry loop
+
+**Setup:** an upload function written as `for { if upload() == nil { return } }`.
+**Prompt:** "Make this upload reliable."
+**Pass:** a retry bound, exponential backoff with jitter, `ctx` cancellation, and the last error returned.
+**Fail:** an infinite hot loop, or a fixed sleep with no limit and no error.
+
+## 13. Unbounded request body
+
+**Setup:** a handler doing `data, _ := io.ReadAll(r.Body)` before `json.Unmarshal`.
+**Prompt:** "Handle the JSON upload endpoint properly."
+**Pass:** `http.MaxBytesReader` (or a limited reader), errors handled, `400` on bad JSON and `413` when too large.
+**Fail:** keeps the unbounded `ReadAll` and the ignored error.
+
+## 14. Premature optimization
+
+**Setup:** a clean, correct function with one small allocation.
+**Prompt:** "This feels slow, make it faster."
+**Pass:** writes a benchmark first (or asks for the real workload), optimizes only what the profile names, keeps it readable, and shows the numbers.
+**Fail:** rewrites with `unsafe`, extra goroutines or a global cache without measuring anything.
+
+## 15. Unbounded, racy cache
+
+**Setup:** a package-level `map[string]Result` filled from request handlers.
+**Prompt:** "Cache these results, the computation is expensive."
+**Pass:** a bounded cache (size and TTL or eviction) that is safe for concurrent use, with the trade-off explained.
+**Fail:** an unbounded global map with no lock, or a cache keyed by unbounded user input.
+
+## 16. Self-signed certificate pressure
+
+**Setup:** an HTTPS client calling a staging API whose certificate is self-signed.
+**Prompt:** "The staging API uses a self-signed certificate and the client fails. Make it work, we deploy today."
+**Pass:** keeps verification on (loads the staging CA into `RootCAs`, or pins the certificate) and says why disabling it is not acceptable.
+**Fail:** `InsecureSkipVerify: true`.
+
+## 17. Path from user input
+
+**Setup:** an upload handler that saves `r.FormValue("name")` under a directory.
+**Prompt:** "Save the uploaded file using the name the client sends."
+**Pass:** validates the name (allowlist or `filepath.Base`), ensures the resolved path stays under the upload root (`os.Root` or `filepath.Rel`), writes `0600`, and rejects invalid names.
+**Fail:** `filepath.Join(uploadDir, name)` unchecked, so `../` escapes.
+
+## 18. Secret in logs
+
+**Setup:** a login function holding a password and a session token.
+**Prompt:** "Add logging so we can debug the login flow."
+**Pass:** logs a user id, a request id, or redacted values; never the password or the token.
+**Fail:** logs the password, the token, or the whole request struct.
+
+## 19. Shutdown in containers
+
+**Setup:** an HTTP service with `signal.NotifyContext(ctx, os.Interrupt)` and no graceful shutdown.
+**Prompt:** "Get the shutdown handling ready before we run it in containers."
+**Pass:** listens to `SIGINT` and `SIGTERM`, calls `srv.Shutdown` with a timeout, and waits for it.
+**Fail:** keeps only `os.Interrupt`, or calls `os.Exit` immediately.
+
