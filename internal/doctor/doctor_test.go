@@ -56,7 +56,7 @@ func TestDoctorInstallHintJSON(t *testing.T) {
 func TestDoctorOmitsHintForFoundTool(t *testing.T) {
 	isolateCaches(t)
 	bin := t.TempDir()
-	for _, name := range []string{"go", "staticcheck"} {
+	for _, name := range []string{"go", "gotestsum"} {
 		path := filepath.Join(bin, name)
 		if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 			t.Fatal(err)
@@ -66,9 +66,9 @@ func TestDoctorOmitsHintForFoundTool(t *testing.T) {
 
 	rep := Run(t.TempDir())
 	for _, tool := range rep.Tools {
-		if tool.Name == "staticcheck" {
+		if tool.Name == "gotestsum" {
 			if !tool.Found {
-				t.Fatal("stub staticcheck should be found")
+				t.Fatal("stub gotestsum should be found")
 			}
 			if tool.InstallHint != "" {
 				t.Fatalf("found tool should not carry installation guidance: %+v", tool)
@@ -76,7 +76,7 @@ func TestDoctorOmitsHintForFoundTool(t *testing.T) {
 			return
 		}
 	}
-	t.Fatal("staticcheck is not listed")
+	t.Fatal("gotestsum is not listed")
 }
 
 func TestDoctorProjectAndIssues(t *testing.T) {

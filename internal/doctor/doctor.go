@@ -49,8 +49,7 @@ var toolList = []Tool{
 	{Name: "gotestsum", Purpose: "readable test output", InstallHint: "go install gotest.tools/gotestsum@latest"},
 	{Name: "air", Purpose: "hot reload for services", InstallHint: "go install github.com/air-verse/air@latest (requires Go 1.25+)"},
 	{Name: "gow", Purpose: "watch and re-run go commands", InstallHint: "go install github.com/mitranim/gow@latest"},
-	{Name: "gremlins", Purpose: "mutation testing", InstallHint: "https://github.com/go-gremlins/gremlins#installation"},
-	{Name: "staticcheck", Purpose: "extra static analysis", InstallHint: "go install honnef.co/go/tools/cmd/staticcheck@latest"},
+	{Name: "gremlins", Purpose: "mutation testing (on demand)", InstallHint: "go install github.com/go-gremlins/gremlins/cmd/gremlins@latest"},
 	{Name: "just", Purpose: "task runner for the generated justfile", InstallHint: "https://just.systems/man/en/chapter_4.html#installation"},
 }
 
