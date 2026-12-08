@@ -1,0 +1,109 @@
+# gorail
+
+<p align="center">
+<img src="assets/gorail-logo.png" alt="gorail — Go guardrails for AI coding agents" width="460">
+<p align="center">
+<picture><source media="(prefers-color-scheme: light)" srcset="https://benoitpetit.github.io/tuile/badges/go-chip-static-light.svg"><img src="https://benoitpetit.github.io/tuile/badges/go-chip-static-dark.svg" alt="Go" style="display:inline-block;vertical-align:middle;border:0;height:auto"></picture>
+<picture><source media="(prefers-color-scheme: light)" srcset="https://benoitpetit.github.io/tuile/badges/mcp-chip-static-light.svg"><img src="https://benoitpetit.github.io/tuile/badges/mcp-chip-static-dark.svg" alt="MCP" style="display:inline-block;vertical-align:middle;border:0;height:auto"></picture> 
+<picture><source media="(prefers-color-scheme: light)" srcset="https://benoitpetit.github.io/tuile/badges/styles/skills-chip-light.svg"><img src="https://benoitpetit.github.io/tuile/badges/styles/skills-chip-dark.svg" alt="Skills" style="display:inline-block;vertical-align:middle;border:0;height:auto"></picture> 
+<picture><source media="(prefers-color-scheme: light)" srcset="https://benoitpetit.github.io/tuile/badges/agent-chip-light.svg"><img src="https://benoitpetit.github.io/tuile/badges/agent-chip-dark.svg" alt="Agent" style="display:inline-block;vertical-align:middle;border:0;height:auto"></picture> 
+</p>
+
+<h2 align="center">Go guardrails for AI coding agents.</h2>
+
+Gorail is one static Go binary plus an embedded agent skill. It gives an agent a
+repeatable loop for Go work: audit the code, scaffold the project, build and
+test it, and run every verification gate before claiming the work is done.
+
+## Why
+
+An agent can write Go that compiles and still ship dropped errors, a panic in a
+library, a goroutine that can never stop, a copied mutex, or "tests pass"
+without the tests having run. gorail makes those checks mechanical instead of a
+matter of trust.
+
+## Install
+
+Requires Go 1.24+.
+
+```bash
+go install github.com/benoitpetit/gorail/cmd/gorail@latest
+gorail install
+```
+
+`gorail install` copies the embedded skill into the agent directories it finds:
+Claude Code, Codex CLI, Gemini/Antigravity, Cursor, OpenCode and the shared
+`.agents` directory. Use `--target NAME`, `--all` or `--project DIR` to choose.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `gorail new <kind> <name>` | Scaffold a `cli`, `lib`, `service` or `workspace` project with tests, lint config, `justfile` and CI. |
+| `gorail doctor` | Report the Go toolchain, cache sizes, `GOFLAGS` conflicts and missing project files; show installation guidance for missing optional tools. |
+| `gorail init` | Add lint config, `justfile` and project memory to an existing module; add GitHub CI with `--ci github`. Dry run by default. |
+| `gorail audit` | Parse every Go file with `go/ast` and report anti-patterns with a 0-100 score. No compile needed. `--format text\|json\|sarif`, `--style` for style-only rules, `--typed` for type-aware checks. |
+| `gorail clean` | Measure `GOCACHE`/`GOMODCACHE`; compact the build cache with `--apply`, and also clear the module cache with `--modcache`. |
+| `gorail gate` | Run audit, `gofmt`, `go vet`, lint, tests with the race detector, `govulncheck` and `go mod tidy -diff`. A degraded step fails the gate unless `--allow-degraded`. |
+| `gorail install` | Copy the embedded skill into agent skill directories. |
+
+Every command accepts `--json` and `--cwd DIR`. Exit codes: `0` clean, `2`
+blocking finding or failure. A missing optional tool is reported as `degraded`,
+never as `pass`, and `degraded` blocks the gate unless you pass
+`--allow-degraded`.
+
+`doctor` includes known installation commands or documentation links for
+missing optional tools. JSON reports expose these as `tools[].install_hint`.
+Executables installed with `go install` must be available on `PATH` (usually
+`$(go env GOPATH)/bin`, unless `GOBIN` is set).
+
+## The agent loop
+
+1. **Audit.** `gorail audit --json --cwd <root>`. Fix blocking findings first.
+2. **Scaffold** only when the project does not exist yet: `gorail new`.
+3. **Build and test.** `go build ./...` and `go test ./...`.
+4. **Gate.** `gorail gate --json --cwd <root>`. Exit `0` means done; exit `2`
+   means go back to step 1 with the findings.
+
+## Audit rules
+
+Fifteen rules, grouped by what they protect:
+
+- **Correctness:** `PROD_PANIC`, `MUTEX_COPY`, `DEFER_IN_LOOP`
+- **Errors:** `BLANK_ERROR_DROP`, `ERRORF_NO_WRAP`
+- **Concurrency and lifecycle:** `GOROUTINE_NO_STOP`, `TIME_AFTER_IN_LOOP`, `LOOPVAR_CAPTURE`
+- **Context:** `CTX_BACKGROUND`, `CTX_NOT_FIRST`
+- **Hygiene:** `INIT_SIDE_EFFECT`, `PRINT_IN_LIB`, `ANY_DENSITY`, `NOLINT_NO_REASON`, `REPLACE_DIRECTIVE`
+
+`_test.go` files, generated files, `vendor/`, `testdata/` and directories listed
+in `.gitignore` are exempt. `ANY_DENSITY` runs only with `--style`. A parse error is reported as a blocking
+`PARSE_ERROR`. Run `gorail audit --list-rules` for the full descriptions.
+
+## Project memory
+
+`.gorail/project.json` holds per-project decisions and waivers:
+
+```json
+{
+  "version": 1,
+  "kind": "service",
+  "waivers": [
+    { "rule": "REPLACE_DIRECTIVE", "path": "app/go.mod", "reason": "workspace-local module" }
+  ],
+  "rules": { "ANY_DENSITY": "off", "PRINT_IN_LIB": "error" }
+}
+```
+
+`rules` overrides a rule's severity: `error`, `warn` or `off`.
+
+## Development
+
+```bash
+go test -race ./...
+go run ./cmd/gorail gate --cwd .
+```
+
+
+## License
+
+MIT. See [LICENSE](LICENSE).

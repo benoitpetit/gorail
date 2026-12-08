@@ -1,0 +1,231 @@
+package audit
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"go/ast"
+	"go/importer"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+// listedPackage is the subset of `go list -json` this package needs.
+type listedPackage struct {
+	ImportPath      string   `json:"ImportPath"`
+	Dir             string   `json:"Dir"`
+	Export          string   `json:"Export"`
+	CompiledGoFiles []string `json:"CompiledGoFiles"`
+	DepOnly         bool     `json:"DepOnly"`
+}
+
+// typedFindings adds the checks that need type information: exact dropped
+// errors and sync values hidden inside structs.
+//
+// It loads packages with the standard toolchain only: `go list -export` gives
+// the export data of every dependency, then go/types checks the target
+// packages against it.
+func typedFindings(root string) ([]Finding, error) {
+	cmd := exec.CommandContext(context.Background(), "go", "list", "-export", "-deps", "-compiled", "-json", "./...")
+	cmd.Dir = root
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			msg = err.Error()
+		}
+		return nil, fmt.Errorf("typed load: %s", msg)
+	}
+
+	exports := map[string]string{}
+	var roots []listedPackage
+	dec := json.NewDecoder(&stdout)
+	for {
+		var p listedPackage
+		if err := dec.Decode(&p); err == io.EOF {
+			break
+		} else if err != nil {
+			return nil, fmt.Errorf("typed load: %w", err)
+		}
+		if p.Export != "" {
+			exports[p.ImportPath] = p.Export
+		}
+		if !p.DepOnly {
+			roots = append(roots, p)
+		}
+	}
+
+	var out []Finding
+	for _, p := range roots {
+		fset := token.NewFileSet()
+		var files []*ast.File
+		for _, name := range p.CompiledGoFiles {
+			f, err := parser.ParseFile(fset, filepath.Join(p.Dir, name), nil, parser.ParseComments)
+			if err != nil {
+				return nil, fmt.Errorf("typed load: %w", err)
+			}
+			files = append(files, f)
+		}
+		info := &types.Info{
+			Types: map[ast.Expr]types.TypeAndValue{},
+			Defs:  map[*ast.Ident]types.Object{},
+			Uses:  map[*ast.Ident]types.Object{},
+		}
+		var typeErrs []string
+		conf := types.Config{
+			Importer: importer.ForCompiler(fset, "gc", func(path string) (io.ReadCloser, error) {
+				export, ok := exports[path]
+				if !ok {
+					return nil, fmt.Errorf("no export data for %s", path)
+				}
+				return os.Open(export)
+			}),
+			Error: func(err error) { typeErrs = append(typeErrs, err.Error()) },
+		}
+		if _, err := conf.Check(p.ImportPath, fset, files, info); err != nil && len(typeErrs) == 0 {
+			typeErrs = append(typeErrs, err.Error())
+		}
+		if len(typeErrs) > 0 {
+			return nil, fmt.Errorf("typed load: %s", strings.Join(typeErrs, "; "))
+		}
+
+		for _, file := range files {
+			filename := fset.Position(file.Pos()).Filename
+			rel, relErr := filepath.Rel(root, filename)
+			if relErr != nil || strings.HasPrefix(rel, "..") {
+				rel = filepath.Join(p.Dir, filepath.Base(filename))
+				if r2, err := filepath.Rel(root, rel); err == nil {
+					rel = r2
+				}
+			}
+			rel = filepath.ToSlash(rel)
+			ast.Inspect(file, func(n ast.Node) bool {
+				switch x := n.(type) {
+				case *ast.AssignStmt:
+					out = append(out, typedAssign(info, fset, x, rel)...)
+				case *ast.FuncType:
+					out = append(out, typedFields(info, fset, x.Params, rel, "parameter")...)
+					out = append(out, typedFields(info, fset, x.Results, rel, "result")...)
+				case *ast.FuncDecl:
+					out = append(out, typedFields(info, fset, x.Recv, rel, "receiver")...)
+				}
+				return true
+			})
+		}
+	}
+	return out, nil
+}
+
+// typedAssign flags a discarded result whose static type is error.
+func typedAssign(info *types.Info, fset *token.FileSet, a *ast.AssignStmt, rel string) []Finding {
+	if len(a.Rhs) != 1 || len(a.Lhs) == 0 {
+		return nil
+	}
+	if id, ok := a.Lhs[len(a.Lhs)-1].(*ast.Ident); !ok || id.Name != "_" {
+		return nil
+	}
+	call, ok := a.Rhs[0].(*ast.CallExpr)
+	if !ok {
+		return nil
+	}
+	tv, ok := info.Types[call]
+	if !ok || tv.Type == nil {
+		return nil
+	}
+	t := tv.Type
+	if tuple, ok := t.(*types.Tuple); ok {
+		if tuple.Len() == 0 {
+			return nil
+		}
+		t = tuple.At(tuple.Len() - 1).Type()
+	}
+	if !isErrorType(t) {
+		return nil
+	}
+	return []Finding{{
+		Rule: "BLANK_ERROR_DROP", Severity: SevError, File: rel,
+		Line:    fset.Position(a.Pos()).Line,
+		Message: "error returned by " + types.ExprString(call.Fun) + " is discarded; handle or document it",
+	}}
+}
+
+func isErrorType(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	obj := types.Universe.Lookup("error")
+	if obj == nil {
+		return false
+	}
+	iface, ok := obj.Type().Underlying().(*types.Interface)
+	return ok && types.Implements(t, iface)
+}
+
+// typedFields flags parameters, results and receivers whose type contains a sync lock.
+func typedFields(info *types.Info, fset *token.FileSet, fl *ast.FieldList, rel, where string) []Finding {
+	if fl == nil {
+		return nil
+	}
+	var out []Finding
+	for _, field := range fl.List {
+		if containsSync(info.TypeOf(field.Type)) {
+			out = append(out, Finding{
+				Rule: "MUTEX_COPY", Severity: SevError, File: rel,
+				Line:    fset.Position(field.Pos()).Line,
+				Message: "sync type in a " + where + " passed by value; pass a pointer",
+			})
+		}
+	}
+	return out
+}
+
+func isSyncLock(t types.Type) bool {
+	named, ok := t.(*types.Named)
+	if !ok {
+		return false
+	}
+	obj := named.Obj()
+	if obj.Pkg() == nil || obj.Pkg().Path() != "sync" {
+		return false
+	}
+	switch obj.Name() {
+	case "Mutex", "RWMutex", "WaitGroup", "Once", "Cond", "Map":
+		return true
+	}
+	return false
+}
+
+// containsSync reports a sync lock directly or inside a struct/array by value.
+func containsSync(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	if isSyncLock(t) {
+		return true
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Struct:
+		for i := 0; i < u.NumFields(); i++ {
+			if containsSync(u.Field(i).Type()) {
+				return true
+			}
+		}
+	case *types.Array:
+		return containsSync(u.Elem())
+	}
+	return false
+}
+
+// findingKey deduplicates the AST and typed passes.
+func findingKey(f Finding) string {
+	return f.Rule + "|" + f.File + "|" + strconv.Itoa(f.Line)
+}

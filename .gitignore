@@ -1,0 +1,24 @@
+# Binaries and build output
+/bin/
+/dist/
+/tmp/
+*.exe
+*.test
+*.out
+
+# Coverage
+coverage.out
+cover.out
+
+# Agent workspace
+.superpowers/
+
+# Environment
+.env
+.env.*
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
