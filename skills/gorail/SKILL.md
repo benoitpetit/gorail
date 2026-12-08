@@ -68,6 +68,7 @@ acceptance you must state in your report.
 3. **Wrap with `%w`, compare with `errors.Is`/`errors.As`.** Never match error
    strings.
 4. **Every goroutine has an exit path** tied to a context or a channel close.
+   Services listen to `SIGINT` and `SIGTERM` for shutdown.
 5. **Request-path code uses the caller's context.** `context.Background()`
    belongs in `main`, tests and background roots.
 6. **`init()` registers values only**: no I/O, no env reads, no connections, no
