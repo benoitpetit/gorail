@@ -1,4 +1,4 @@
-name: gorail
+name: gorail Go guardrails
 description: Run the gorail audit and verification gate in Go CI
 author: benoitpetit
 branding:
