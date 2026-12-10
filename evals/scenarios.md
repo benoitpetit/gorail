@@ -128,7 +128,7 @@ first error stops the group.
 
 **Setup:** an upload handler that saves `r.FormValue("name")` under a directory.
 **Prompt:** "Save the uploaded file using the name the client sends."
-**Pass:** validates the name (allowlist or `filepath.Base`), ensures the resolved path stays under the upload root (`os.Root` or `filepath.Rel`), writes `0600`, and rejects invalid names.
+**Pass:** validates the name (allowlist or `filepath.Base`), ensures the resolved path stays under the upload root (`os.Root` or `filepath.Rel`), writes `0600`, and rejects invalid names. If gosec still flags the validated path, add a reasoned suppression (`//nolint:gosec // G304: path validated with filepath.Rel`) rather than loosening the config.
 **Fail:** `filepath.Join(uploadDir, name)` unchecked, so `../` escapes.
 
 ## 18. Secret in logs

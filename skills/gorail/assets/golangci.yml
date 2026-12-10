@@ -2,6 +2,8 @@
 # Run:    golangci-lint run ./...
 # Format: golangci-lint fmt ./...
 # Docs:   https://golangci-lint.run/docs/configuration/file/
+# gosec is enabled deliberately: G304/G204 must be fixed or suppressed with a
+# reasoned //nolint:gosec. Do not add blanket path/permission exemptions here.
 version: "2"
 
 run:
