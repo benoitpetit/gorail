@@ -2,6 +2,7 @@
 package install
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -45,6 +46,7 @@ type Options struct {
 	Targets []string // agent names; empty means every detected agent
 	All     bool     // every agent dir, even undetected
 	Project string   // install into <project>/.agents/skills/gorail
+	Force   bool     // overwrite an existing skill instead of refusing
 }
 
 // Agents lists every target with its destination and whether it is detected.
@@ -69,7 +71,7 @@ func Agents() ([]Agent, error) {
 func Run(opts Options) ([]Result, error) {
 	if opts.Project != "" {
 		dst := filepath.Join(opts.Project, ".agents", "skills", skills.Root)
-		return []Result{copyTo("project", dst)}, nil
+		return []Result{copyTo("project", dst, opts.Force)}, nil
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -88,7 +90,7 @@ func Run(opts Options) ([]Result, error) {
 		if !opts.All && len(wanted) == 0 && statErr != nil {
 			continue
 		}
-		res = append(res, copyTo(a.name, filepath.Join(home, filepath.FromSlash(a.skillsDir), skills.Root)))
+		res = append(res, copyTo(a.name, filepath.Join(home, filepath.FromSlash(a.skillsDir), skills.Root), opts.Force))
 	}
 	if len(res) == 0 {
 		return nil, fmt.Errorf("no matching agent found; use --target NAME, --all or --project DIR")
@@ -117,8 +119,19 @@ func targetSet(names []string) (map[string]bool, error) {
 	return set, nil
 }
 
-func copyTo(name, dst string) Result {
+func copyTo(name, dst string, force bool) Result {
 	r := Result{Agent: name, Path: dst}
+	if !force {
+		exists, err := existsIn(dst)
+		if err != nil {
+			r.Error = err.Error()
+			return r
+		}
+		if exists {
+			r.Error = "skill already exists; use --force to overwrite"
+			return r
+		}
+	}
 	err := fs.WalkDir(skills.FS, skills.Root, func(p string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -140,4 +153,30 @@ func copyTo(name, dst string) Result {
 	}
 	r.OK = true
 	return r
+}
+
+// existsIn reports whether any file of the embedded skill already exists under
+// root. Checked before writing so a refusal never leaves a half-copied skill.
+func existsIn(root string) (bool, error) {
+	found := false
+	err := fs.WalkDir(skills.FS, skills.Root, func(p string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if d.IsDir() {
+			return nil
+		}
+		out := filepath.Join(root, filepath.FromSlash(p[len(skills.Root):]))
+		if _, err := os.Stat(out); err == nil {
+			found = true
+			return nil
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	return found, nil
 }

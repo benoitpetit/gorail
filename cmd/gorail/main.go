@@ -35,7 +35,7 @@ Commands:
   audit               zero-compile AST scan, score 0-100
   clean               measure caches; compact GOCACHE (--apply), GOMODCACHE (--modcache)
   gate                fmt, imports, vet, lint, test, vuln, tidy
-  install             install the agent skill (--target NAME, --list, --all, --project DIR)
+  install             install the agent skill (--target NAME, --list, --all, --project DIR, --force)
 
 Common flags: --json  --cwd DIR.  Exit codes: 0 clean, 2 blocking issue.
 `
@@ -139,13 +139,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 		all := fs.Bool("all", false, "install to every agent directory")
 		project := fs.String("project", "", "install into DIR/.agents/skills/gorail")
 		list := fs.Bool("list", false, "list install targets and whether they are detected")
+		force := fs.Bool("force", false, "overwrite an existing skill without asking")
 		if err = fs.Parse(rest); err != nil {
 			return flagExit(err)
 		}
 		if *list {
 			code, err = cmdInstallList(stdout, *asJSON)
 		} else {
-			code, err = cmdInstall(stdout, install.Options{Targets: *targets, All: *all, Project: *project}, *asJSON)
+			code, err = cmdInstall(stdout, install.Options{Targets: *targets, All: *all, Project: *project, Force: *force}, *asJSON)
 		}
 	default:
 		pf(stderr, "unknown command %q\n\n%s", cmd, usage)
@@ -198,6 +199,9 @@ func cmdAudit(w io.Writer, opts audit.Options, format string, list bool) (int, e
 		return exit(rep.Blocking), out.JSON(w, rep)
 	case "sarif":
 		return exit(rep.Blocking), out.JSON(w, audit.ToSARIF(rep))
+	}
+	for _, warning := range rep.ConfigWarnings {
+		pf(w, "config: %s\n", warning)
 	}
 	for _, f := range rep.Findings {
 		pf(w, "%s:%d: [%s/%s] %s\n", f.File, f.Line, f.Severity, f.Rule, f.Message)

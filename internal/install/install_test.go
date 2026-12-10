@@ -1,6 +1,7 @@
 package install
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -67,6 +68,59 @@ func TestInstallUnknownTarget(t *testing.T) {
 	_, err := Run(Options{Targets: []string{"nope"}})
 	if err == nil || !strings.Contains(err.Error(), "unknown agent") {
 		t.Fatalf("want an unknown-agent error, got %v", err)
+	}
+}
+
+func TestInstallDoesNotOverwriteWithoutForce(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if _, err := Run(Options{All: true}); err != nil {
+		t.Fatal(err)
+	}
+	skill := filepath.Join(home, ".hermes", "skills", "gorail", "SKILL.md")
+	original, readErr := os.ReadFile(skill)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if err := os.WriteFile(skill, []byte("poison"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := Run(Options{All: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range res {
+		if r.OK {
+			t.Errorf("%s: expected a refusal to overwrite, got OK", r.Agent)
+		}
+		if !strings.Contains(r.Error, "--force") {
+			t.Errorf("%s: want --force guidance, got %q", r.Agent, r.Error)
+		}
+	}
+	got, err := os.ReadFile(skill)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "poison" {
+		t.Fatal("install overwrote an existing skill without --force")
+	}
+
+	res, err = Run(Options{All: true, Force: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range res {
+		if !r.OK {
+			t.Errorf("%s: forced install failed: %s", r.Agent, r.Error)
+		}
+	}
+	got, err = os.ReadFile(skill)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, original) {
+		t.Fatal("--force did not restore the existing skill")
 	}
 }
 

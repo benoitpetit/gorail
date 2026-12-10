@@ -69,4 +69,5 @@ the user did not ask for.
 
 - Install only under the user's home directory. Never use `sudo`.
 - Do not overwrite an existing skill without asking the user first.
+  `gorail install` refuses by default; ask, then re-run with `--force`.
 - If a command fails, show the error and stop; do not retry blindly.
