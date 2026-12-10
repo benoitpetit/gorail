@@ -82,6 +82,37 @@ data, err := os.ReadFile(clean)
 
 A bare `//nolint` is a finding. `gorail audit` flags it.
 
+## What the built-in audit does not cover
+
+`gorail audit` is a syntactic AST scan over a fixed set of patterns; it does not
+type-check and has no taint analysis. A clean score means only that those
+patterns are absent. It does not flag, for example:
+
+- path traversal from a user-controlled filename (`os.ReadFile(base + name)`);
+- a response body leaked on an early return before `defer Close`;
+- a `context.WithTimeout` whose `cancel` is dropped in a loop;
+- secrets logged, an unbounded cache, or a missing graceful shutdown.
+
+For those paths, run the full `gorail gate` with a real `golangci-lint` config
+(`gosec`, `bodyclose`, `fatcontext`, `noctx`, `errcheck` catch most of it) or a
+dedicated scanner.
+
+In plain mode, `BLANK_ERROR_DROP` flags `x, _ := f()` for known fallible calls
+and `_ = f.Close()`-style known error methods; a pure call such as
+`_ = time.Now()` is not a finding. `--typed` checks every discard exactly, but
+aborts the whole audit on any type error: use it on a clean tree, not as a
+substitute for the gate.
+
+`gorail new`/`gorail init` write a strict config without the tool-specific
+`gosec` exemptions for `G204|G304|G301|G306`; a legitimate validated path can
+therefore fail the strict gate on `G304`. Fix the path or add a reasoned
+suppression (`//nolint:gosec // G304: path validated with filepath.Rel`);
+do not weaken the whole config.
+
+`gorail install` refuses to overwrite an existing skill without `--force`.
+Check `gorail install --list`, inspect or back up the target, ask the user,
+then re-run with `--force`.
+
 ## Style rules the linters do not enforce
 
 - Accept interfaces where you consume, return concrete types where you produce.

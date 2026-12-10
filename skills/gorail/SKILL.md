@@ -19,7 +19,7 @@ read back before moving on.
 | `gorail audit` | You want a fast anti-pattern scan with a score, without compiling. Add `--style` for style-only rules, `--typed` for type-aware checks and `--format sarif` for CI. |
 | `gorail clean` | Caches are huge or a build looks stale. |
 | `gorail gate` | Before you say the work is done. Runs every verification step; a degraded step fails unless `--allow-degraded`. |
-| `gorail install` | You want this skill in Claude Code, Codex, Gemini, Cursor, OpenCode or the shared `.agents` directory. |
+| `gorail install` | You want this skill in Claude Code, Codex, Gemini, Cursor, OpenCode or the shared `.agents` directory. Refuses to overwrite an existing skill without `--force`. |
 
 Flags: `--json` for machine-readable output; `--cwd DIR` for the project root;
 `--dry-run`/`--apply` for commands that write; `--strict` where warnings should
@@ -59,11 +59,33 @@ A gate that did not run is not a gate that passed. `degraded` means a check was
 missing: the gate fails by default, and `--allow-degraded` is an explicit
 acceptance you must state in your report.
 
-`gorail audit` is a zero-compile AST heuristic: in plain mode it checks known
-fallible calls (`x, _ :=`) and known error-returning methods (`_ = f.Close()`),
-and `--typed` checks every discard exactly (aborting on type errors, so run it
-on a clean tree). A clean audit means those patterns are absent, not that the
-code is correct or secure.
+### Reading the gate
+
+- `gorail audit` is a zero-compile AST heuristic, not a proof: a clean score
+  means its built-in patterns are absent, not that the code is correct or
+  secure. The gate is the verdict, and only when every step is `pass`, not
+  `degraded`. See what the built-in audit misses in
+  [idiomatic-and-lints](references/idiomatic-and-lints.md#what-the-built-in-audit-does-not-cover).
+- A heuristic rule must not claim type information it does not have: flag a
+  blank discard only for known fallible functions or known error-returning
+  methods, and leave the rest to the typed pass. Test both directions — a pure
+  call that must not fire and a known fallible call that must — or a one-way
+  test lets false positives or false negatives survive.
+- The gate's audit step is AST-only; it does not pass `--typed`. Type-aware
+  checks are opt-in, and `--typed` aborts the whole audit on any type error, so
+  it cannot audit a tree that already fails to type-check. Run it deliberately
+  on a clean tree when a dropped error could hide behind an interface or a sync
+  value sits inside a struct.
+- A gate step must detect a missing tool or unsupported flag by probing the
+  toolchain/flag, not by matching stderr text; otherwise a real failure on a
+  supported version can be misclassified as degraded and accepted.
+  `--allow-degraded` is an explicit acceptance, not a default.
+- A waiver is not a fix. Waivers in `.gorail/project.json` require a non-empty
+  `reason`; `TLS_INSECURE` is protected from being waived or disabled there; a
+  malformed config must warn and keep findings visible instead of silently
+  dropping waivers. Even so, a gate that goes green after editing that file is
+  not independent verification: require the underlying fix or an explicit human
+  decision, and state any waiver in the report.
 
 ## Hard rules
 

@@ -34,7 +34,8 @@ gorail install
 `gorail install` copies the embedded skill into the agent directories it finds:
 Claude Code, Codex CLI, Gemini/Antigravity, Cursor, OpenCode, Hermes and the
 shared `.agents` directory. Use `--target NAME` (repeatable or comma-separated),
-`--all`, `--project DIR`, or `--list` to choose.
+`--all`, `--project DIR`, or `--list` to choose. It refuses to overwrite an
+existing skill without `--force`; ask first, then re-run with `--force`.
 
 An agent can set everything up itself: give it the prompt
 `set up https://github.com/benoitpetit/gorail/setup.md`.
@@ -58,6 +59,10 @@ jobs:
 
 Pin `@main` to a tag or a commit for reproducible CI. Without the action, run
 `go run github.com/benoitpetit/gorail/cmd/gorail@latest gate`.
+
+The action builds gorail from the action repo, installs `golangci-lint`,
+`govulncheck` and `goimports`, then runs `gorail gate` on `--cwd .`. Pass
+`--allow-degraded` in `args` only when you accept a missing tool.
 
 ## Commands
 

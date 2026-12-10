@@ -40,7 +40,7 @@ jobs:
         uses: golangci/golangci-lint-action@v8
         with:
           # v2 config (.golangci.yml with version: "2"). Pin to the version used locally.
-          version: v2.6
+          version: v2.15.0
           args: --timeout=5m
 
       - name: go test
