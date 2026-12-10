@@ -3,6 +3,7 @@ package audit
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -57,7 +58,7 @@ func TestWaiverAndStrict(t *testing.T) {
 	if rep := mustRun(t, Options{CWD: dir, Strict: true}); !rep.Blocking {
 		t.Fatal("strict must block on the parse error")
 	}
-	write(t, dir, ".gorail/project.json", `{"waivers":[{"rule":"PARSE_ERROR","path":"bad.go"}]}`)
+	write(t, dir, ".gorail/project.json", `{"waivers":[{"rule":"PARSE_ERROR","path":"bad.go","reason":"fixture"}]}`)
 	rep := mustRun(t, Options{CWD: dir, Strict: true})
 	if rep.Blocking || rep.Waived != 1 {
 		t.Fatalf("waiver not applied: %+v", rep)
@@ -86,11 +87,69 @@ func TestWaiverPathBoundary(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "a/x.go", "package a\n\nfunc {\n")
 	write(t, dir, "ab/y.go", "package ab\n\nfunc {\n")
-	write(t, dir, ".gorail/project.json", `{"waivers":[{"rule":"PARSE_ERROR","path":"a"}]}`)
+	write(t, dir, ".gorail/project.json", `{"waivers":[{"rule":"PARSE_ERROR","path":"a","reason":"fixture"}]}`)
 	rep := mustRun(t, Options{CWD: dir})
 	// Un waiver sur "a" ne doit pas couvrir "ab/".
 	if rep.Waived != 1 || !rep.Blocking {
 		t.Fatalf("waiver must only cover a/, got %+v", rep)
+	}
+}
+
+func hasConfigWarning(rep *Report, substr string) bool {
+	for _, w := range rep.ConfigWarnings {
+		if strings.Contains(w, substr) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestWaiverRequiresReason(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "bad.go", "package x\n\nfunc {\n")
+	write(t, dir, ".gorail/project.json", `{"waivers":[{"rule":"PARSE_ERROR","path":"bad.go"}]}`)
+	rep := mustRun(t, Options{CWD: dir})
+	if rep.Waived != 0 || !rep.Blocking {
+		t.Fatalf("a reasonless waiver must not silence the finding: %+v", rep)
+	}
+	if !hasConfigWarning(rep, "reason is required") {
+		t.Fatalf("want a reason warning, got %+v", rep.ConfigWarnings)
+	}
+}
+
+func TestProtectedRuleCannotBeWaivedOrDisabled(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "go.mod", "module x\n\ngo 1.22\n")
+	write(t, dir, "lib.go", `package lib
+
+import "crypto/tls"
+
+var cfg = tls.Config{InsecureSkipVerify: true}
+`)
+	write(t, dir, ".gorail/project.json", `{
+  "waivers": [{"rule": "TLS_INSECURE", "path": "lib.go", "reason": "legacy"}],
+  "rules": {"TLS_INSECURE": "off"}
+}
+`)
+	rep := mustRun(t, Options{CWD: dir})
+	if rep.Waived != 0 || !rep.Blocking {
+		t.Fatalf("protected TLS_INSECURE must stay blocking: %+v", rep)
+	}
+	if !hasConfigWarning(rep, "protected") {
+		t.Fatalf("want a protected-rule warning, got %+v", rep.ConfigWarnings)
+	}
+}
+
+func TestMalformedConfigKeepsFindings(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "bad.go", "package x\n\nfunc {\n")
+	write(t, dir, ".gorail/project.json", `{not json`)
+	rep := mustRun(t, Options{CWD: dir})
+	if !rep.Blocking {
+		t.Fatal("a malformed config must not disable findings")
+	}
+	if !hasConfigWarning(rep, "cannot parse") {
+		t.Fatalf("want a parse warning, got %+v", rep.ConfigWarnings)
 	}
 }
 

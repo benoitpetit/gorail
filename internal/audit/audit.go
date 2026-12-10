@@ -49,14 +49,17 @@ type ProjectConfig struct {
 
 // Report is the audit result.
 type Report struct {
-	CWD      string    `json:"cwd"`
-	Score    int       `json:"score"`
-	Files    int       `json:"files_scanned"`
-	Errors   int       `json:"errors"`
-	Warnings int       `json:"warnings"`
-	Waived   int       `json:"waived"`
-	Blocking bool      `json:"blocking"`
-	Findings []Finding `json:"findings"`
+	CWD      string `json:"cwd"`
+	Score    int    `json:"score"`
+	Files    int    `json:"files_scanned"`
+	Errors   int    `json:"errors"`
+	Warnings int    `json:"warnings"`
+	Waived   int    `json:"waived"`
+	Blocking bool   `json:"blocking"`
+	// ConfigWarnings lists project.json entries that were ignored (missing
+	// reason, protected rule, malformed file). They never silence a finding.
+	ConfigWarnings []string  `json:"config_warnings,omitempty"`
+	Findings       []Finding `json:"findings"`
 }
 
 // Options control a run.
@@ -80,7 +83,7 @@ var Rules = []RuleDoc{
 	{"PROD_PANIC", SevError, "panic() in non-main, non-test code (except Must* helpers)"},
 	{"MUTEX_COPY", SevError, "sync.Mutex/RWMutex/WaitGroup/Once/Cond passed or received by value"},
 	{"DEFER_IN_LOOP", SevError, "defer inside a for/range body (runs at function exit, leaks resources)"},
-	{"BLANK_ERROR_DROP", SevError, "error discarded into _: `_ = f()`, or `x, _ := f()` for well-known fallible calls (Open, ReadFile, Atoi, Unmarshal, ...)"},
+	{"BLANK_ERROR_DROP", SevError, "error discarded into _: `x, _ := f()` for known fallible calls, or a known error-returning method in `_ = f()`; --typed checks every discard exactly"},
 	{"CTX_BACKGROUND", SevError, "context.Background()/TODO() inside a function that already has a ctx"},
 	{"CTX_NOT_FIRST", SevWarn, "context.Context parameter that is not the first parameter"},
 	{"ERRORF_NO_WRAP", SevError, "fmt.Errorf formats an error without %w"},
@@ -114,8 +117,10 @@ func Run(opts Options) (*Report, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve cwd: %w", err)
 	}
-	cfg := loadConfig(root)
-	rep := &Report{CWD: root, Findings: []Finding{}}
+	cfg, configWarnings := loadConfig(root)
+	cfg, sanitizedWarnings := sanitizeConfig(cfg)
+	configWarnings = append(configWarnings, sanitizedWarnings...)
+	rep := &Report{CWD: root, Findings: []Finding{}, ConfigWarnings: configWarnings}
 	var all []Finding
 
 	ignored := gitignoredDirs(root)
@@ -291,17 +296,58 @@ func gitignoredDirs(root string) map[string]bool {
 	return m
 }
 
-func loadConfig(root string) ProjectConfig {
-	var cfg ProjectConfig
+// protectedRules cannot be silenced from project.json: waiving or
+// downgrading them would let a project file turn off a security gate.
+var protectedRules = map[string]bool{
+	"TLS_INSECURE": true,
+}
+
+// sanitizeConfig drops invalid waivers and protected-rule overrides, and
+// returns a warning for each. An invalid waiver must not silently disappear:
+// the finding stays and the warning explains why.
+func sanitizeConfig(cfg ProjectConfig) (result ProjectConfig, warns []string) {
+	result = ProjectConfig{
+		Waivers: make([]Waiver, 0, len(cfg.Waivers)),
+		Rules:   make(map[string]string, len(cfg.Rules)),
+	}
+	warns = make([]string, 0, len(cfg.Waivers)+len(cfg.Rules))
+	for _, w := range cfg.Waivers {
+		if strings.TrimSpace(w.Reason) == "" {
+			warns = append(warns, fmt.Sprintf("waiver %q (%s): reason is required, ignored", w.Rule, w.Path))
+			continue
+		}
+		if protectedRules[w.Rule] {
+			warns = append(warns, fmt.Sprintf("waiver %q: rule is protected and cannot be waived, ignored", w.Rule))
+			continue
+		}
+		result.Waivers = append(result.Waivers, w)
+	}
+	for rule, sev := range cfg.Rules {
+		if protectedRules[rule] {
+			if sev != "error" {
+				warns = append(warns, fmt.Sprintf("rule %q: protected rules must be error, override ignored", rule))
+			}
+			continue
+		}
+		result.Rules[rule] = sev
+	}
+	return result, warns
+}
+
+func loadConfig(root string) (cfg ProjectConfig, warns []string) {
 	data, err := os.ReadFile(filepath.Join(root, ".gorail", "project.json"))
 	if err != nil {
-		return cfg
+		if errors.Is(err, os.ErrNotExist) {
+			return cfg, nil
+		}
+		return cfg, []string{"cannot read .gorail/project.json: " + err.Error()}
 	}
-	// A malformed config simply means no waivers; doctor reports config problems.
 	if err := json.Unmarshal(data, &cfg); err != nil {
-		return ProjectConfig{}
+		// A malformed config must not silently disable waivers: report it and
+		// keep the defaults, so the underlying findings stay visible.
+		return ProjectConfig{}, []string{"cannot parse .gorail/project.json: " + err.Error()}
 	}
-	return cfg
+	return cfg, nil
 }
 
 func waived(cfg ProjectConfig, f Finding) bool {

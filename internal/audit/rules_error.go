@@ -18,6 +18,27 @@ var errorReturning = map[string]bool{
 	"Abs": true, "Rel": true,
 }
 
+// errorReturnMethods are common single-result methods whose last result is an
+// error. The receiver type is not available to the AST pass, so the method
+// name is the signal; --typed gives the exact answer.
+var errorReturnMethods = map[string]bool{
+	"Close":       true,
+	"Flush":       true,
+	"Commit":      true,
+	"Rollback":    true,
+	"Sync":        true,
+	"Encode":      true,
+	"EncodeToken": true,
+	"Execute":     true,
+}
+
+// errorReturnFuncs are package-level functions with a single error result that
+// are worth flagging when discarded into _. Most entries in errorReturning
+// return multiple values, which cannot be assigned to a single blank.
+var errorReturnFuncs = map[string]bool{
+	"flag.Set": true,
+}
+
 func (v *visitor) checkAssign(a *ast.AssignStmt) {
 	v.checkTimerAssign(a)
 	if len(a.Rhs) != 1 {
@@ -32,10 +53,20 @@ func (v *visitor) checkAssign(a *ast.AssignStmt) {
 		return
 	}
 	pkg, name := callName(call)
-	// `_ = f()` is always a deliberate discard worth documenting. In `x, _ := f()`
-	// only calls known to return an error last are flagged, to avoid false positives
-	// (the audit has no type information).
-	if len(a.Lhs) > 1 && !errorReturning[name] {
+	// In `x, _ := f()` only calls known to return an error last are flagged,
+	// to avoid false positives (the audit has no type information). In
+	// `_ = f()`, package functions use the same known-fallible list and method
+	// calls are matched against common error-returning method names. Anything
+	// else is not proven to fail here; --typed checks every discard exactly.
+	if len(a.Lhs) > 1 {
+		if !errorReturning[name] {
+			return
+		}
+	} else if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
+		if !errorReturnMethods[sel.Sel.Name] && !errorReturnFuncs[pkg+"."+name] {
+			return
+		}
+	} else if !errorReturning[name] {
 		return
 	}
 	if ln := v.line(a); documentedDiscard(v.commentLines[ln]) || documentedDiscard(v.commentLines[ln-1]) {

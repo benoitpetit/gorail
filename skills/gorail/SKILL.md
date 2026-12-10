@@ -59,6 +59,12 @@ A gate that did not run is not a gate that passed. `degraded` means a check was
 missing: the gate fails by default, and `--allow-degraded` is an explicit
 acceptance you must state in your report.
 
+`gorail audit` is a zero-compile AST heuristic: in plain mode it checks known
+fallible calls (`x, _ :=`) and known error-returning methods (`_ = f.Close()`),
+and `--typed` checks every discard exactly (aborting on type errors, so run it
+on a clean tree). A clean audit means those patterns are absent, not that the
+code is correct or secure.
+
 ## Hard rules
 
 1. **No ignored errors.** `_ = f()` or `v, _ := f()` on a fallible call is banned

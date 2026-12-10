@@ -545,3 +545,60 @@ func F(f *os.File) ([]byte, error) { return io.ReadAll(f) }
 		t.Fatalf("a file read is not a body, got %v", got)
 	}
 }
+
+func TestBlankErrorDropPureCallIsNotAnError(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "go.mod", "module x\n\ngo 1.22\n")
+	write(t, dir, "lib.go", `package lib
+
+import "time"
+
+func F() {
+	_ = time.Now()
+}
+`)
+	rep := mustRun(t, Options{CWD: dir})
+	for _, f := range rep.Findings {
+		if f.Rule == "BLANK_ERROR_DROP" {
+			t.Fatalf("pure call must not be flagged as an error drop: %+v", f)
+		}
+	}
+	if rep.Errors != 0 {
+		t.Fatalf("want 0 errors, got %d: %+v", rep.Errors, rep.Findings)
+	}
+}
+
+func TestBlankErrorDropKnownMethodIsError(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "go.mod", "module x\n\ngo 1.22\n")
+	write(t, dir, "lib.go", `package lib
+
+import "encoding/json"
+
+func F(v any) {
+	var enc json.Encoder
+	_ = enc.Encode(v)
+}
+`)
+	rep := mustRun(t, Options{CWD: dir})
+	if got := rules(rep)["BLANK_ERROR_DROP"]; got != 1 {
+		t.Fatalf("want 1 BLANK_ERROR_DROP, got %d (%+v)", got, rep.Findings)
+	}
+}
+
+func TestBlankErrorDropKnownFuncIsError(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "go.mod", "module x\n\ngo 1.22\n")
+	write(t, dir, "lib.go", `package lib
+
+import "flag"
+
+func F() {
+	_ = flag.Set("x", "y")
+}
+`)
+	rep := mustRun(t, Options{CWD: dir})
+	if got := rules(rep)["BLANK_ERROR_DROP"]; got != 1 {
+		t.Fatalf("want 1 BLANK_ERROR_DROP, got %d (%+v)", got, rep.Findings)
+	}
+}

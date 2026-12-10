@@ -101,9 +101,13 @@ Twenty-five rules, grouped by what they protect:
 - **Context:** `CTX_BACKGROUND`, `CTX_NOT_FIRST`
 - **Hygiene:** `INIT_SIDE_EFFECT`, `PRINT_IN_LIB`, `ANY_DENSITY`, `NOLINT_NO_REASON`, `REPLACE_DIRECTIVE`
 
-`_test.go` files, generated files, `vendor/`, `testdata/` and directories listed
-in `.gitignore` are exempt. `ANY_DENSITY` runs only with `--style`. A parse error is reported as a blocking
-`PARSE_ERROR`. Run `gorail audit --list-rules` for the full descriptions.
+`_test.go` files, generated files, `vendor/`, `testdata/` and directories whose
+name is listed plainly in `.gitignore` are exempt (wildcards and nested paths
+are not interpreted). `ANY_DENSITY` runs only with `--style`. A parse error is reported as a blocking
+`PARSE_ERROR`. In plain AST mode, `x, _ :=` is checked for known fallible calls
+and `_ =` for known error-returning methods; `--typed` checks every discard
+exactly, so a pure call such as `_ = time.Now()` is not a finding. Run
+`gorail audit --list-rules` for the full descriptions.
 
 ## Project memory
 
@@ -121,6 +125,9 @@ in `.gitignore` are exempt. `ANY_DENSITY` runs only with `--style`. A parse erro
 ```
 
 `rules` overrides a rule's severity: `error`, `warn` or `off`.
+
+Waivers require a `reason`; a waiver without one is ignored and reported, and
+`TLS_INSECURE` is protected from being waived or disabled in `project.json`.
 
 ## Development
 
