@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -117,6 +118,9 @@ func auditStep(cwd string, strict bool) Step {
 	default:
 		s.Status = Pass
 	}
+	if len(r.ConfigWarnings) > 0 {
+		s.Output = strings.Join(r.ConfigWarnings, "\n") + "\n" + s.Output
+	}
 	return s
 }
 
@@ -199,12 +203,42 @@ func cmdStep(name, cwd string, timeout time.Duration, bin string, args ...string
 	return s
 }
 
-// tidyStep needs `go mod tidy -diff` (Go 1.23+); older toolchains degrade instead of failing.
+// tidyStep needs `go mod tidy -diff` (Go 1.23+). Detect the toolchain
+// version instead of matching an error string: on older Go the check is
+// skipped (degraded), on newer Go any failure is a real failure.
 func tidyStep(cwd string, timeout time.Duration) Step {
-	s := cmdStep("tidy", cwd, timeout, "go", "mod", "tidy", "-diff")
-	if s.Status == Fail && strings.Contains(s.Output, "flag provided but not defined: -diff") {
-		s.Status = Degraded
-		s.Output = "go mod tidy -diff needs Go 1.23+; this gate did not run"
+	if !supportsTidyDiff(cwd) {
+		return Step{Name: "tidy", Status: Degraded, Output: "go mod tidy -diff needs Go 1.23+; this gate did not run"}
 	}
-	return s
+	return cmdStep("tidy", cwd, timeout, "go", "mod", "tidy", "-diff")
+}
+
+// supportsTidyDiff reports whether the go in PATH is at least 1.23.
+func supportsTidyDiff(cwd string) bool {
+	cmd := exec.CommandContext(context.Background(), "go", "env", "GOVERSION")
+	cmd.Dir = cwd
+	out, err := cmd.Output()
+	if err != nil {
+		return false
+	}
+	return goMinorAtLeast(strings.TrimSpace(string(out)), 23)
+}
+
+// goMinorAtLeast parses the minor version from `go env GOVERSION`
+// ("go1.23.4", "go1.24rc1") and reports whether it is >= minor.
+func goMinorAtLeast(version string, minor int) bool {
+	v := strings.TrimPrefix(version, "go")
+	parts := strings.SplitN(v, ".", 2)
+	if len(parts) != 2 {
+		return false
+	}
+	i := 0
+	for i < len(parts[1]) && parts[1][i] >= '0' && parts[1][i] <= '9' {
+		i++
+	}
+	if i == 0 {
+		return false
+	}
+	n, err := strconv.Atoi(parts[1][:i])
+	return err == nil && n >= minor
 }

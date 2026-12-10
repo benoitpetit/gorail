@@ -32,7 +32,7 @@ func project(t *testing.T) string {
 func TestGatePass(t *testing.T) {
 	stubPATH(t, map[string]string{
 		"go": `#!/bin/sh
-if [ "$1" = env ]; then echo 1; exit 0; fi
+if [ "$1" = env ]; then if [ "$2" = GOVERSION ]; then echo go1.23.0; else echo 1; fi; exit 0; fi
 exit 0
 `,
 		"gofmt":         "#!/bin/sh\nexit 0\n",
@@ -54,7 +54,7 @@ exit 0
 func TestGateFail(t *testing.T) {
 	stubPATH(t, map[string]string{
 		"go": `#!/bin/sh
-if [ "$1" = env ]; then echo 1; exit 0; fi
+if [ "$1" = env ]; then if [ "$2" = GOVERSION ]; then echo go1.23.0; else echo 1; fi; exit 0; fi
 if [ "$1" = vet ]; then exit 1; fi
 exit 0
 `,
@@ -83,7 +83,7 @@ func TestGateDegraded(t *testing.T) {
 func TestGateRaceUnavailableIsDegraded(t *testing.T) {
 	stubPATH(t, map[string]string{
 		"go": `#!/bin/sh
-if [ "$1" = env ]; then echo 0; exit 0; fi
+if [ "$1" = env ]; then if [ "$2" = GOVERSION ]; then echo go1.23.0; else echo 0; fi; exit 0; fi
 exit 0
 `,
 		"gofmt": `#!/bin/sh
@@ -105,7 +105,7 @@ exit 0
 func TestGateImportsUnformatted(t *testing.T) {
 	stubPATH(t, map[string]string{
 		"go": `#!/bin/sh
-if [ "$1" = env ]; then echo 1; exit 0; fi
+if [ "$1" = env ]; then if [ "$2" = GOVERSION ]; then echo go1.23.0; else echo 1; fi; exit 0; fi
 exit 0
 `,
 		"gofmt":     "#!/bin/sh\nexit 0\n",
@@ -127,7 +127,7 @@ func TestGateBuildsAndVerifiesModules(t *testing.T) {
 	t.Setenv("CMDS", log)
 	stubPATH(t, map[string]string{
 		"go": `#!/bin/sh
-if [ "$1" = env ]; then echo 1; exit 0; fi
+if [ "$1" = env ]; then if [ "$2" = GOVERSION ]; then echo go1.23.0; else echo 1; fi; exit 0; fi
 echo "$@" >> "$CMDS"
 exit 0
 `,
@@ -149,7 +149,7 @@ exit 0
 func TestGateTimeout(t *testing.T) {
 	stubPATH(t, map[string]string{
 		"go": `#!/bin/sh
-if [ "$1" = env ]; then echo 1; exit 0; fi
+if [ "$1" = env ]; then if [ "$2" = GOVERSION ]; then echo go1.23.0; else echo 1; fi; exit 0; fi
 if [ "$1" = test ]; then /bin/sleep 2; fi
 exit 0
 `,
@@ -170,5 +170,48 @@ exit 0
 func TestGateNoGoMod(t *testing.T) {
 	if rep := Run(Options{CWD: t.TempDir()}); rep.ExitCode != 2 || rep.Status != Fail {
 		t.Fatalf("want fail/2, got %s/%d", rep.Status, rep.ExitCode)
+	}
+}
+
+func TestGoMinorAtLeast(t *testing.T) {
+	cases := map[string]bool{
+		"go1.22.5":  false,
+		"go1.23":    true,
+		"go1.23.0":  true,
+		"go1.24rc1": true,
+		"garbage":   false,
+	}
+	for in, want := range cases {
+		if got := goMinorAtLeast(in, 23); got != want {
+			t.Errorf("goMinorAtLeast(%q, 23) = %v, want %v", in, got, want)
+		}
+	}
+}
+
+func TestTidyStepDegradesOnOldGo(t *testing.T) {
+	stubPATH(t, map[string]string{
+		"go": `#!/bin/sh
+if [ "$1 $2" = "env GOVERSION" ]; then echo go1.22.5; exit 0; fi
+if [ "$1" = mod ] && [ "$2" = tidy ]; then echo "unexpected failure"; exit 1; fi
+exit 0
+`,
+	})
+	s := tidyStep(project(t), time.Second)
+	if s.Status != Degraded || !strings.Contains(s.Output, "Go 1.23") {
+		t.Fatalf("want degraded on Go 1.22, got %+v", s)
+	}
+}
+
+func TestTidyStepFailsOnNewGo(t *testing.T) {
+	stubPATH(t, map[string]string{
+		"go": `#!/bin/sh
+if [ "$1 $2" = "env GOVERSION" ]; then echo go1.23.0; exit 0; fi
+if [ "$1" = mod ] && [ "$2" = tidy ]; then echo "some other failure"; exit 1; fi
+exit 0
+`,
+	})
+	s := tidyStep(project(t), time.Second)
+	if s.Status != Fail {
+		t.Fatalf("want fail on Go 1.23, got %+v", s)
 	}
 }
