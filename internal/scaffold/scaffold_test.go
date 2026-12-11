@@ -57,6 +57,36 @@ func TestGeneratedProjectsBuild(t *testing.T) {
 	}
 }
 
+func TestWorkspaceAppHasPackageComment(t *testing.T) {
+	dir := t.TempDir()
+	rep, err := Run(Options{Kind: "workspace", Name: "demo", Parent: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(rep.Dir, "app", "main.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if trimmed := strings.TrimSpace(string(data)); !strings.HasPrefix(trimmed, "// Package main") {
+		t.Errorf("workspace app/main.go needs a package comment for revive, got:\n%s", data)
+	}
+}
+
+func TestGeneratedCIHandlesWorkspaces(t *testing.T) {
+	dir := t.TempDir()
+	rep, err := Run(Options{Kind: "workspace", Name: "demo", Parent: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(rep.Dir, ".github", "workflows", "ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "for dir in $modules") {
+		t.Errorf("generated CI must loop over modules so it works at a go.work root:\n%s", data)
+	}
+}
+
 func TestScaffoldRefusesBadInput(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := Run(Options{Kind: "nope", Name: "x", Parent: dir}); err == nil {

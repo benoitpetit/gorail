@@ -245,7 +245,8 @@ func TestHealthz(t *testing.T) {
 }
 `
 
-const workspaceApp = `package main
+const workspaceApp = `// Package main is the workspace entry point.
+package main
 
 import (
 	"fmt"

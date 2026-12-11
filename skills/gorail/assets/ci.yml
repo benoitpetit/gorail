@@ -33,20 +33,48 @@ jobs:
             exit 1
           fi
 
-      - name: go vet
-        run: go vet ./...
-
-      - name: golangci-lint
-        uses: golangci/golangci-lint-action@v8
-        with:
-          # v2 config (.golangci.yml with version: "2"). Pin to the version used locally.
-          version: v2.15.0
-          args: --timeout=5m
-
-      - name: go test
-        run: go test -race -shuffle=on ./...
-
-      - name: govulncheck
+      - name: go vet (all modules)
         run: |
+          set -e
+          root="$PWD"
+          modules="$(find "$root" -name go.mod -not -path '*/vendor/*' -printf '%h\n' | sort -u)"
+          for dir in $modules; do
+            echo "== $dir =="
+            (cd "$dir" && go vet ./...)
+          done
+
+      - name: Install golangci-lint
+        run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+
+      - name: golangci-lint (all modules)
+        run: |
+          set -e
+          root="$PWD"
+          modules="$(find "$root" -name go.mod -not -path '*/vendor/*' -printf '%h\n' | sort -u)"
+          lint="$(go env GOPATH)/bin/golangci-lint"
+          for dir in $modules; do
+            echo "== $dir =="
+            (cd "$dir" && "$lint" run ./...)
+          done
+
+      - name: go test (all modules)
+        run: |
+          set -e
+          root="$PWD"
+          modules="$(find "$root" -name go.mod -not -path '*/vendor/*' -printf '%h\n' | sort -u)"
+          for dir in $modules; do
+            echo "== $dir =="
+            (cd "$dir" && go test -race -shuffle=on ./...)
+          done
+
+      - name: govulncheck (all modules)
+        run: |
+          set -e
           go install golang.org/x/vuln/cmd/govulncheck@latest
-          govulncheck ./...
+          root="$PWD"
+          modules="$(find "$root" -name go.mod -not -path '*/vendor/*' -printf '%h\n' | sort -u)"
+          vuln="$(go env GOPATH)/bin/govulncheck"
+          for dir in $modules; do
+            echo "== $dir =="
+            (cd "$dir" && "$vuln" ./...)
+          done

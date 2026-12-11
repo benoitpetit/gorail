@@ -74,7 +74,9 @@ recoverer, and `/healthz` and `/readyz` are wired.
 
 `go.work` is committed because this repo owns both modules. Each module has its
 own `go.mod` so it can be released separately. Test with `GOWORK=off` before a
-release to catch version mismatches.
+release to catch version mismatches. The generated CI loops over every `go.mod`
+in the tree, so it passes at the workspace root instead of running `./...`
+against the workspace root, where there is no module.
 
 ## Desktop GUI
 
