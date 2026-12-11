@@ -13,6 +13,7 @@ func TestEmbeddedSkillFiles(t *testing.T) {
 		"gorail/references/fast-iteration.md", "gorail/references/idiomatic-and-lints.md",
 		"gorail/references/module-stack.md", "gorail/references/porting-to-go.md",
 		"gorail/references/project-templates.md",
+		"gorail/references/release-and-sync.md",
 	}
 	for _, p := range want {
 		if _, err := fs.Stat(FS, p); err != nil {

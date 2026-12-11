@@ -22,6 +22,23 @@ library, a goroutine that can never stop, a copied mutex, or "tests pass"
 without the tests having run. gorail makes those checks mechanical instead of a
 matter of trust.
 
+Latest release: [v0.2.1](https://github.com/benoitpetit/gorail/releases/tag/v0.2.1).
+
+## What you get
+
+- **Audit** 25 AST rules plus parse errors, with JSON/SARIF output, waivers
+  requiring a reason, and `TLS_INSECURE` protected from waiver. `--typed`
+  adds type-aware checks; `--style` isolates style rules.
+- **Gate** runs audit, gofmt, goimports, vet, lint, race tests, govulncheck,
+  tidy and mod verify. Missing tools are `degraded`, never `pass`; at a
+  `go.work` root it gates every module and aggregates the results.
+- **Scaffolds** `cli`, `lib`, `service` and `workspace` with lint config,
+  justfile, `.gitignore`, CI and `.gorail/project.json`. Generated projects
+  are strict; a validated path gets a reasoned suppression.
+- **Distribution** one static binary, cross-platform release assets plus
+  checksums, an embedded agent skill installed for 7 targets, and a composite
+  GitHub action.
+
 ## Install
 
 Requires Go 1.24+.
@@ -73,13 +90,13 @@ The action builds gorail from the action repo, installs `golangci-lint`,
 | `gorail init` | Add lint config, `justfile` and project memory to an existing module; add GitHub CI with `--ci github`. Dry run by default. |
 | `gorail audit` | Parse every Go file with `go/ast` and report anti-patterns with a 0-100 score. No compile needed. `--format text\|json\|sarif`, `--style` for style-only rules, `--typed` for type-aware checks. |
 | `gorail clean` | Measure `GOCACHE`/`GOMODCACHE`; compact the build cache with `--apply`, and also clear the module cache with `--modcache`. |
-| `gorail gate` | Run audit, `gofmt`, `goimports`, `go vet`, lint, tests with the race detector, `govulncheck` and `go mod tidy -diff`. A degraded step fails the gate unless `--allow-degraded`. |
-| `gorail install` | Copy the embedded skill into agent skill directories. |
+| `gorail gate` | Run audit, `gofmt`, `goimports`, `go vet`, lint, tests with the race detector, `govulncheck` and `go mod tidy -diff`. At a `go.work` root with no root `go.mod`, it gates every module and aggregates the results. A degraded step fails the gate unless `--allow-degraded`. |
+| `gorail install` | Copy the embedded skill into agent skill directories; `--target`, `--all`, `--project`, `--list`, and `--force` (it refuses to overwrite without `--force`). |
 
 Every command accepts `--json` and `--cwd DIR`. Exit codes: `0` clean, `2`
-blocking finding or failure. A missing optional tool is reported as `degraded`,
-never as `pass`, and `degraded` blocks the gate unless you pass
-`--allow-degraded`.
+blocking finding, failed gate, or usage/tool error. A missing optional tool
+is reported as `degraded`, never as `pass`, and `degraded` blocks the gate
+unless you pass `--allow-degraded`.
 
 `doctor` includes known installation commands or documentation links for
 missing optional tools. JSON reports expose these as `tools[].install_hint`.
@@ -108,11 +125,16 @@ Twenty-five rules, grouped by what they protect:
 
 `_test.go` files, generated files, `vendor/`, `testdata/` and directories whose
 name is listed plainly in `.gitignore` are exempt (wildcards and nested paths
-are not interpreted). `ANY_DENSITY` runs only with `--style`. A parse error is reported as a blocking
-`PARSE_ERROR`. In plain AST mode, `x, _ :=` is checked for known fallible calls
-and `_ =` for known error-returning methods; `--typed` checks every discard
-exactly, so a pure call such as `_ = time.Now()` is not a finding. Run
-`gorail audit --list-rules` for the full descriptions.
+are not interpreted). `ANY_DENSITY` runs only with `--style`. A parse error is
+reported as a blocking `PARSE_ERROR`. In plain AST mode, `x, _ :=` is checked
+for known fallible calls and `_ =` for known error-returning methods; `--typed`
+checks every discard exactly, so a pure call such as `_ = time.Now()` is not a
+finding. Run `gorail audit --list-rules` for the full descriptions.
+
+Generated projects get the strict `.golangci.yml` from the skill asset, with no
+blanket gosec exemption: a validated path or other justified finding gets a
+`//nolint` with a reason. The repo's own gosec exclusions are scoped to its
+tool packages and are not copied into generated projects.
 
 ## Project memory
 
@@ -137,10 +159,19 @@ Waivers require a `reason`; a waiver without one is ignored and reported, and
 ## Development
 
 ```bash
+gofmt -l .                         # should print nothing
+go vet ./...
 go test -race ./...
+go test -coverprofile=cover.out ./...   # CI enforces an 80% floor
+golangci-lint run ./...
+go run ./cmd/gorail audit --typed --style --strict --cwd .
 go run ./cmd/gorail gate --cwd .
+go run github.com/rhysd/actionlint/cmd/actionlint@latest
 ```
 
+The repo is dogfooded: its own gate passes on `main`, and a release reruns the
+gate from the tag. `gorail new workspace` is gated at the workspace root, so
+the `app` and `lib` modules are both checked.
 
 ## License
 

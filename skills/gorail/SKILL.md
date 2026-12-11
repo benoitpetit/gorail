@@ -1,6 +1,6 @@
 ---
 name: gorail
-description: Use when doing Go work with an AI agent: writing or reviewing Go code, starting a Go project, porting code to Go, or verifying a change before claiming it is done. Covers dropped errors, leaked goroutines, copied locks, lost context, cache growth and honest test gates.
+description: "Use when doing Go work with an AI agent: writing or reviewing Go code, starting a Go project, porting code to Go, or verifying a change before claiming it is done. Covers dropped errors, leaked goroutines, copied locks, lost context, cache growth and honest test gates."
 ---
 
 # gorail
@@ -18,7 +18,7 @@ read back before moving on.
 | `gorail init` | You retrofit lint, CI, a task runner and project memory onto an existing module. Dry run by default. |
 | `gorail audit` | You want a fast anti-pattern scan with a score, without compiling. Add `--style` for style-only rules, `--typed` for type-aware checks and `--format sarif` for CI. |
 | `gorail clean` | Caches are huge or a build looks stale. |
-| `gorail gate` | Before you say the work is done. Runs every verification step; a degraded step fails unless `--allow-degraded`. |
+| `gorail gate` | Before you say the work is done. Runs every verification step; at a `go.work` root it gates every module. A degraded step fails unless `--allow-degraded`. |
 | `gorail install` | You want this skill in Claude Code, Codex, Gemini, Cursor, OpenCode or the shared `.agents` directory. Refuses to overwrite an existing skill without `--force`. |
 
 Flags: `--json` for machine-readable output; `--cwd DIR` for the project root;
@@ -26,8 +26,8 @@ Flags: `--json` for machine-readable output; `--cwd DIR` for the project root;
 block; `--allow-degraded` to accept a gate with a missing tool; `--exclude a,b`
 to skip paths in audit.
 
-Exit codes: `0` clean, `2` blocking finding or failed gate. Any other code is a
-tool failure: report it as such, not as a lint result.
+Exit codes: `0` clean; `2` blocking finding, failed gate, or usage/tool error.
+Any other code is unexpected: report it as a tool failure, not as a lint result.
 
 ## Before you code
 
@@ -80,12 +80,19 @@ acceptance you must state in your report.
   toolchain/flag, not by matching stderr text; otherwise a real failure on a
   supported version can be misclassified as degraded and accepted.
   `--allow-degraded` is an explicit acceptance, not a default.
+- A `go.work` root with no root `go.mod` is gated per module: every module
+  listed in `go.work` runs the full step set, prefixed by its path, and one
+  failing module fails the whole gate.
 - A waiver is not a fix. Waivers in `.gorail/project.json` require a non-empty
   `reason`; `TLS_INSECURE` is protected from being waived or disabled there; a
   malformed config must warn and keep findings visible instead of silently
   dropping waivers. Even so, a gate that goes green after editing that file is
   not independent verification: require the underlying fix or an explicit human
   decision, and state any waiver in the report.
+
+### Cross-platform and CGO verification
+
+Compile target test binaries and run the project's CGO modes. Report what actually ran; a cross-compile proves compilation, not runtime behavior on that OS.
 
 ## Hard rules
 
@@ -133,3 +140,5 @@ acceptance you must state in your report.
   secrets, crypto and resource limits.
 - [porting-to-go](references/porting-to-go.md): profile first, port in pieces,
   prove parity, cgo caveats, when not to rewrite.
+- [release-and-sync](references/release-and-sync.md): cutting a release and
+  keeping the embedded skill, references, README and generated CI coherent.
