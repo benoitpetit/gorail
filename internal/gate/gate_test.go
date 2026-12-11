@@ -1,6 +1,7 @@
 package gate
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -170,6 +171,118 @@ exit 0
 func TestGateNoGoMod(t *testing.T) {
 	if rep := Run(Options{CWD: t.TempDir()}); rep.ExitCode != 2 || rep.Status != Fail {
 		t.Fatalf("want fail/2, got %s/%d", rep.Status, rep.ExitCode)
+	}
+}
+
+func writeWorkspace(t *testing.T, modules ...string) string {
+	t.Helper()
+	root := t.TempDir()
+	var b strings.Builder
+	b.WriteString("go 1.23\n\nuse (\n")
+	for _, m := range modules {
+		fmt.Fprintf(&b, "	./%s\n", m)
+	}
+	b.WriteString(")\n")
+	if err := os.WriteFile(filepath.Join(root, "go.work"), []byte(b.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range modules {
+		dir := filepath.Join(root, m)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/"+m+"\n\ngo 1.23\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
+}
+
+func stepNames(rep *Report) map[string]bool {
+	names := make(map[string]bool, len(rep.Steps))
+	for _, s := range rep.Steps {
+		names[s.Name] = true
+	}
+	return names
+}
+
+func TestGateWorkspace(t *testing.T) {
+	stubPATH(t, map[string]string{
+		"go": `#!/bin/sh
+if [ "$1" = env ]; then if [ "$2" = GOVERSION ]; then echo go1.23.0; else echo 1; fi; exit 0; fi
+exit 0
+`,
+		"gofmt":         "#!/bin/sh\nexit 0\n",
+		"goimports":     "#!/bin/sh\nexit 0\n",
+		"golangci-lint": "#!/bin/sh\nexit 0\n",
+		"govulncheck":   "#!/bin/sh\nexit 0\n",
+	})
+	root := writeWorkspace(t, "app", "lib")
+	rep := Run(Options{CWD: root})
+	if rep.Status != Pass || rep.ExitCode != 0 {
+		t.Fatalf("want pass/0, got %s/%d", rep.Status, rep.ExitCode)
+	}
+	names := stepNames(rep)
+	for _, want := range []string{"workspace", "app/audit", "app/test", "lib/audit", "lib/test"} {
+		if !names[want] {
+			t.Errorf("missing workspace step %q; got %v", want, names)
+		}
+	}
+}
+
+func TestWorkspaceModulesCommentsAndQuotes(t *testing.T) {
+	root := writeWorkspace(t, "app", "lib")
+	goWork := "go 1.23\n\nuse (\n\t./app // app\n\t\"./lib\" // lib\n)\n"
+	if err := os.WriteFile(filepath.Join(root, "go.work"), []byte(goWork), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	modules, err := workspaceModules(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(modules) != 2 {
+		t.Fatalf("want 2 modules, got %d: %v", len(modules), modules)
+	}
+	found := map[string]bool{}
+	for _, module := range modules {
+		found[filepath.Base(module)] = true
+	}
+	for _, want := range []string{"app", "lib"} {
+		if !found[want] {
+			t.Errorf("missing module %q in %v", want, modules)
+		}
+	}
+}
+
+func TestGateWorkspaceFailsOneModule(t *testing.T) {
+	stubPATH(t, map[string]string{
+		"go": `#!/bin/sh
+if [ "$1" = env ]; then if [ "$2" = GOVERSION ]; then echo go1.23.0; else echo 1; fi; exit 0; fi
+if [ "$1" = vet ] && [ -f FAIL_VET ]; then exit 1; fi
+exit 0
+`,
+		"gofmt":         "#!/bin/sh\nexit 0\n",
+		"goimports":     "#!/bin/sh\nexit 0\n",
+		"golangci-lint": "#!/bin/sh\nexit 0\n",
+		"govulncheck":   "#!/bin/sh\nexit 0\n",
+	})
+	root := writeWorkspace(t, "app", "lib")
+	if err := os.WriteFile(filepath.Join(root, "app", "FAIL_VET"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rep := Run(Options{CWD: root})
+	if rep.Status != Fail || rep.ExitCode != 2 {
+		t.Fatalf("want fail/2, got %s/%d: %+v", rep.Status, rep.ExitCode, rep.Steps)
+	}
+	byName := make(map[string]Step, len(rep.Steps))
+	for _, s := range rep.Steps {
+		byName[s.Name] = s
+	}
+	if s := byName["app/vet"]; s.Status != Fail {
+		t.Errorf("app/vet = %s, want fail", s.Status)
+	}
+	if s := byName["lib/vet"]; s.Status != Pass {
+		t.Errorf("lib/vet = %s, want pass", s.Status)
 	}
 }
 

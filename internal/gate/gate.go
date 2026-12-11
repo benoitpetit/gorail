@@ -53,22 +53,55 @@ type Options struct {
 	AllowDegraded bool // degraded steps do not fail the run
 }
 
-// Run executes every gate in order.
+// Run executes every gate in order. A directory without go.mod but with a
+// go.work is treated as a workspace: every module listed in the work file is
+// gated independently and all results are aggregated.
 func Run(opts Options) *Report {
 	cwd, err := filepath.Abs(opts.CWD)
 	rep := &Report{CWD: cwd, Steps: []Step{}}
 	if err != nil {
 		return failed(rep, "resolve cwd: "+err.Error())
 	}
-	if _, statErr := os.Stat(filepath.Join(cwd, "go.mod")); statErr != nil {
+	if _, err := os.Stat(filepath.Join(cwd, "go.mod")); err == nil {
+		rep.Steps = moduleSteps(cwd, opts)
+	} else if _, err := os.Stat(filepath.Join(cwd, "go.work")); err == nil {
+		modules, err := workspaceModules(cwd)
+		if err != nil {
+			return failed(rep, err.Error())
+		}
+		names := make([]string, len(modules))
+		for i, module := range modules {
+			if rel, err := filepath.Rel(cwd, module); err == nil {
+				names[i] = rel
+			} else {
+				names[i] = module
+			}
+		}
+		rep.Steps = append(rep.Steps, Step{
+			Name:    "workspace",
+			Command: "go.work",
+			Status:  Pass,
+			Output:  fmt.Sprintf("%d modules: %s", len(modules), strings.Join(names, ", ")),
+		})
+		for i, module := range modules {
+			for _, s := range moduleSteps(module, opts) {
+				s.Name = names[i] + "/" + s.Name
+				rep.Steps = append(rep.Steps, s)
+			}
+		}
+	} else {
 		return failed(rep, "no go.mod in "+cwd)
 	}
+	finalize(rep, opts)
+	return rep
+}
+
+func moduleSteps(cwd string, opts Options) []Step {
 	timeout := opts.Timeout
 	if timeout <= 0 {
 		timeout = 5 * time.Minute
 	}
-
-	rep.Steps = append(rep.Steps,
+	return []Step{
 		auditStep(cwd, opts.Strict),
 		fmtStep(cwd, timeout),
 		importsStep(cwd, timeout),
@@ -79,8 +112,10 @@ func Run(opts Options) *Report {
 		optionalStep("vuln", "govulncheck", cwd, timeout, "./..."),
 		tidyStep(cwd, timeout),
 		cmdStep("verify", cwd, timeout, "go", "mod", "verify"),
-	)
+	}
+}
 
+func finalize(rep *Report, opts Options) {
 	rep.Status = Pass
 	for _, s := range rep.Steps {
 		switch s.Status {
@@ -96,7 +131,136 @@ func Run(opts Options) *Report {
 	if rep.Status == Fail || (rep.Status == Degraded && !opts.AllowDegraded) {
 		rep.ExitCode = 2
 	}
-	return rep
+}
+
+// workspaceModules parses the use directives of go.work and returns the
+// absolute module directories. It deliberately uses the work file directly so
+// the gate can report a clear error when a module is missing, instead of
+// relying on go to fail with a generic message.
+func workspaceModules(cwd string) ([]string, error) {
+	data, err := os.ReadFile(filepath.Join(cwd, "go.work"))
+	if err != nil {
+		return nil, err
+	}
+	var modules []string
+	seen := make(map[string]bool)
+	add := func(raw string) error {
+		for _, field := range splitWorkFields(raw) {
+			if field == "" {
+				continue
+			}
+			abs := field
+			if !filepath.IsAbs(abs) {
+				abs = filepath.Join(cwd, abs)
+			}
+			abs = filepath.Clean(abs)
+			if _, err := os.Stat(filepath.Join(abs, "go.mod")); err != nil {
+				return fmt.Errorf("go.work use %s: %w", field, err)
+			}
+			if !seen[abs] {
+				seen[abs] = true
+				modules = append(modules, abs)
+			}
+		}
+		return nil
+	}
+	inBlock := false
+	for _, line := range strings.Split(string(data), "\n") {
+		line = stripWorkComment(line)
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		if inBlock {
+			if trimmed == ")" {
+				inBlock = false
+				continue
+			}
+			if err := add(trimmed); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if trimmed == "use" || strings.HasPrefix(trimmed, "use ") || strings.HasPrefix(trimmed, "use(") {
+			rest := strings.TrimSpace(strings.TrimPrefix(trimmed, "use"))
+			if rest == "(" {
+				inBlock = true
+				continue
+			}
+			if strings.HasPrefix(rest, "(") {
+				rest = strings.TrimSpace(rest[1:])
+				if strings.HasSuffix(rest, ")") {
+					rest = strings.TrimSpace(rest[:len(rest)-1])
+				}
+				if err := add(rest); err != nil {
+					return nil, err
+				}
+				continue
+			}
+			if err := add(rest); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if len(modules) == 0 {
+		return nil, fmt.Errorf("go.work in %s has no use modules", cwd)
+	}
+	return modules, nil
+}
+
+// stripWorkComment removes a // comment, respecting quotes in paths.
+func stripWorkComment(line string) string {
+	var quote rune
+	for i, r := range line {
+		if quote != 0 {
+			if r == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch r {
+		case '"', '`':
+			quote = r
+		case '/':
+			if i+1 < len(line) && line[i+1] == '/' {
+				return line[:i]
+			}
+		}
+	}
+	return line
+}
+
+// splitWorkFields splits a use directive on whitespace outside quotes.
+func splitWorkFields(s string) []string {
+	var fields []string
+	var b strings.Builder
+	var quote rune
+	flush := func() {
+		if b.Len() > 0 {
+			fields = append(fields, b.String())
+			b.Reset()
+		}
+	}
+	for _, r := range s {
+		if quote != 0 {
+			if r == quote {
+				quote = 0
+			} else {
+				b.WriteRune(r)
+			}
+			continue
+		}
+		switch r {
+		case '"', '`':
+			quote = r
+		case ' ', '	', '\r', '\n':
+			flush()
+		default:
+			b.WriteRune(r)
+		}
+	}
+	flush()
+	return fields
 }
 
 func failed(rep *Report, msg string) *Report {
