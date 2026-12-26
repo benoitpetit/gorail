@@ -1,7 +1,7 @@
 # gorail
 
 <p align="center">
-<img src="assets/gorail-logo.png" alt="gorail — Go guardrails for AI coding agents" width="460">
+<img src="assets/gorail-logo.png" alt="gorail: Go guardrails for AI coding agents" width="460">
 <p align="center">
 <picture><source media="(prefers-color-scheme: light)" srcset="https://benoitpetit.github.io/tuile/badges/go-chip-static-light.svg"><img src="https://benoitpetit.github.io/tuile/badges/go-chip-static-dark.svg" alt="Go" style="display:inline-block;vertical-align:middle;border:0;height:auto"></picture>
 <picture><source media="(prefers-color-scheme: light)" srcset="https://benoitpetit.github.io/tuile/badges/mcp-chip-static-light.svg"><img src="https://benoitpetit.github.io/tuile/badges/mcp-chip-static-dark.svg" alt="MCP" style="display:inline-block;vertical-align:middle;border:0;height:auto"></picture> 
@@ -100,7 +100,7 @@ The action builds gorail from the action repo, installs `golangci-lint`,
 Every command accepts `--json` and `--cwd DIR`. `gorail --version` prints the
 binary version (stamped from the release tag; `dev` for local builds). Exit
 codes: `0` clean, `2` blocking finding, failed gate, or usage/tool error.
-Note: when run via `go run`, exit code 2 surfaces as exit 1 — use a built
+Note: when run via `go run`, exit code 2 surfaces as exit 1. Use a built
 binary in scripts that branch on the exit code. A missing optional tool
 is reported as `degraded`, never as `pass`, and `degraded` blocks the gate
 unless you pass `--allow-degraded`.
