@@ -93,8 +93,9 @@ jobs:
               "module": "github.com/benoitpetit/gorail/cmd/gorail",
               "assets": assets,
           }
-          Path("release.json").write_text(json.dumps(manifest, indent=2) + "\\n", encoding="utf-8")
+          Path("release.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
           PY
+          python3 -m json.tool release.json >/dev/null
           sha256sum gorail-* release.json > checksums.txt
           sha256sum -c checksums.txt
       - name: Create the GitHub release
