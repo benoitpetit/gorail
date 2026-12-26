@@ -27,6 +27,9 @@ func TestInstallDetectedTargets(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(r.Path, "SKILL.md")); err != nil {
 			t.Errorf("%s: %v", r.Agent, err)
 		}
+		if _, err := os.Stat(filepath.Join(r.Path, "index.md")); err != nil {
+			t.Errorf("%s: embedded index missing: %v", r.Agent, err)
+		}
 	}
 }
 
