@@ -71,10 +71,22 @@ jobs:
           from pathlib import Path
 
           tag = os.environ["GITHUB_REF_NAME"]
+          expected_assets = {
+              "gorail-linux-amd64",
+              "gorail-linux-arm64",
+              "gorail-darwin-amd64",
+              "gorail-darwin-arm64",
+              "gorail-windows-amd64.exe",
+          }
+          paths = [path for path in sorted(Path(".").glob("gorail-*")) if path.is_file()]
+          actual_assets = {path.name for path in paths}
+          if actual_assets != expected_assets:
+              missing = sorted(expected_assets - actual_assets)
+              unexpected = sorted(actual_assets - expected_assets)
+              raise SystemExit(f"release asset set mismatch: missing={missing}, unexpected={unexpected}")
+
           assets = []
-          for path in sorted(Path(".").glob("gorail-*")):
-              if not path.is_file():
-                  continue
+          for path in paths:
               digest = hashlib.sha256(path.read_bytes()).hexdigest()
               assets.append({
                   "name": path.name,
