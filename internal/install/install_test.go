@@ -227,3 +227,22 @@ func TestInstallRefusesEmptySymlinkedSkillDirWithoutForce(t *testing.T) {
 		t.Fatalf("nothing must be written through the symlink, stat err = %v", err)
 	}
 }
+
+func TestInstallRefusesSymlinkedSkillParents(t *testing.T) {
+	proj := t.TempDir()
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(proj, ".agents")); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := Run(Options{Project: proj})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res) != 1 || res[0].OK || !strings.Contains(res[0].Error, "symlink") {
+		t.Fatalf("want symlink refusal, got %+v", res)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "skills", "gorail", "SKILL.md")); !os.IsNotExist(err) {
+		t.Fatalf("nothing must be written through a parent symlink, stat err = %v", err)
+	}
+}
