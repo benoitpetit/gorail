@@ -62,7 +62,7 @@ jobs:
       - uses: actions/checkout@v7
       - name: Validate skills.sh discovery
         run: |
-          output="$(npx --yes skills@1.12.2 add . --list)"
+          output="$(NO_COLOR=1 npx --yes skills@1.12.2 add . --list)"
           printf '%s\n' "$output"
           if ! grep -Eq 'Found [1-9][0-9]* skills?' <<<"$output"; then
             echo "skills.sh did not discover a skill" >&2
