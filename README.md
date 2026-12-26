@@ -170,22 +170,11 @@ tool packages and are not copied into generated projects.
 Waivers require a `reason`; a waiver without one is ignored and reported, and
 `TLS_INSECURE` is protected from being waived or disabled in `project.json`.
 
-## Development
+## Contributing and security
 
-```bash
-gofmt -l .                         # should print nothing
-go vet ./...
-go test -race ./...
-go test -coverprofile=cover.out ./...   # CI enforces an 80% floor
-golangci-lint run ./...
-go run ./cmd/gorail audit --typed --style --strict --cwd .
-go run ./cmd/gorail gate --cwd .
-go run github.com/rhysd/actionlint/cmd/actionlint@latest
-```
-
-The repo is dogfooded: its own gate passes on `main`, and a release reruns the
-gate from the tag. `gorail new workspace` is gated at the workspace root, so
-the `app` and `lib` modules are both checked.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the development checks. Report
+vulnerabilities privately using the process in [SECURITY.md](SECURITY.md); do
+not disclose them in public issues.
 
 ## License
 
