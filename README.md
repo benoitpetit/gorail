@@ -46,6 +46,12 @@ go install github.com/benoitpetit/gorail/cmd/gorail@latest
 gorail install
 ```
 
+To install the skill with [skills.sh](https://skills.sh/), run:
+
+```bash
+npx skills add benoitpetit/gorail --skill gorail
+```
+
 `gorail install` copies the embedded skill into the agent directories it finds:
 Claude Code, Codex CLI, Gemini/Antigravity, Cursor, OpenCode, Hermes and the
 shared `.agents` directory. Use `--target NAME` (repeatable or comma-separated),

@@ -122,6 +122,15 @@ func targetSet(names []string) (map[string]bool, error) {
 func copyTo(name, dst string, force bool) Result {
 	r := Result{Agent: name, Path: dst}
 	if !force {
+		fi, err := os.Lstat(dst)
+		if err == nil && fi.Mode()&os.ModeSymlink != 0 {
+			r.Error = "refusing to install into symlinked skill directory"
+			return r
+		}
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			r.Error = err.Error()
+			return r
+		}
 		exists, err := existsIn(dst)
 		if err != nil {
 			r.Error = err.Error()

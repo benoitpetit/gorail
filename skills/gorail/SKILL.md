@@ -1,6 +1,7 @@
 ---
 name: gorail
 description: "Use when doing Go work with an AI agent: writing or reviewing Go code, starting a Go project, porting code to Go, or verifying a change before claiming it is done. Covers dropped errors, leaked goroutines, copied locks, lost context, cache growth and honest test gates."
+license: MIT
 ---
 
 # gorail
